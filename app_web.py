@@ -38,8 +38,8 @@ def hash_clave(clave):
 
 @st.cache_resource
 def conectar_sheets():
-    creds_dict = dict(st.secrets["gcp_service_account"])
-    creds_dict["private_key"] = creds_dict["private_key"].replace("\\n", "\n")
+    json_str = base64.b64decode(st.secrets["JSON_BASE64"]).decode("utf-8")
+    creds_dict = json.loads(json_str)
     gc = gspread.service_account_from_dict(creds_dict)
     return gc.open_by_key(st.secrets["SHEET_ID"])
 
