@@ -210,17 +210,10 @@ components.html(f"""
     </script>
 """, height=118)
 
-es_observador = st.session_state["rol_logueado"] == "Observador"
-
-cg1, cg2, ck1, ck2, ck3, ck4, cg_out = st.columns([1.4, 1.1, 1, 1, 1, 1, 0.9])
+cg1, cg2, ck1, ck2, ck3, ck4, cg_out = st.columns([1.3, 1.2, 1, 1, 1, 1, 0.9])
 cg1.info(f"👤 **{st.session_state['nombre_logueado']}**\n({st.session_state['rol_logueado']})")
-if not es_observador:
-    turno = cg2.selectbox("Turno:", ["Día", "Noche"], key="turno_guardia")
-    guardia_actual = f"{st.session_state['nombre_logueado']} ({turno})"
-else:
-    cg2.warning("👁️ Modo Consulta\n(Solo lectura y Excel)")
-    guardia_actual = ""
-
+turno = cg2.selectbox("Turno:", ["Día", "Noche"], key="turno_guardia")
+guardia_actual = f"{st.session_state['nombre_logueado']} ({turno})"
 if cg_out.button("🚪 Salir", key="btn_logout"):
     for k in ["usuario_logueado", "nombre_logueado", "rol_logueado"]: st.session_state.pop(k, None)
     st.rerun()
@@ -242,56 +235,54 @@ if st.session_state["rol_logueado"] == "Administrador":
 else:
     tab1, tab2 = st.tabs(["👤 Personal y Visitas", "🚛 Control Vehicular"])
     tab3 = None
-
 with tab1:
-    if not es_observador:
-        col_b1, col_b2 = st.columns([3, 1])
-        dni_buscar = col_b1.text_input("DNI / CE * (Escribe el DNI y pulsa Buscar para autocompletar si ya vino antes)", key="p_dni_in")
-        if col_b2.button("🔍 Autocompletar DNI", key="btn_auto_dni"):
-            prev = db_query("SELECT nombre, tipo, empresa, area FROM personal WHERE dni=? ORDER BY id DESC LIMIT 1", (dni_buscar.strip(),), fetch=True)
-            if prev:
-                st.session_state["p_nom"], st.session_state["p_tip"], st.session_state["p_emp"], st.session_state["p_are"] = prev[0]
-                st.success("Datos previos cargados.")
-            else:
-                st.info("DNI nuevo, completa los datos abajo.")
+    col_b1, col_b2 = st.columns([3, 1])
+    dni_buscar = col_b1.text_input("DNI / CE * (Escribe el DNI y pulsa Buscar para autocompletar si ya vino antes)", key="p_dni_in")
+    if col_b2.button("🔍 Autocompletar DNI", key="btn_auto_dni"):
+        prev = db_query("SELECT nombre, tipo, empresa, area FROM personal WHERE dni=? ORDER BY id DESC LIMIT 1", (dni_buscar.strip(),), fetch=True)
+        if prev:
+            st.session_state["p_nom"], st.session_state["p_tip"], st.session_state["p_emp"], st.session_state["p_are"] = prev[0]
+            st.success("Datos previos cargados.")
+        else:
+            st.info("DNI nuevo, completa los datos abajo.")
 
-        with st.form("form_personal", clear_on_submit=True):
-            c1, c2, c3 = st.columns(3)
-            p_nombre = c1.text_input("Nombre Completo *", value=st.session_state.get("p_nom", ""))
-            tipos_p = ["Empleado", "Contratista", "Visita", "Inspector/Aduanas"]
-            idx_tp = tipos_p.index(st.session_state["p_tip"]) if st.session_state.get("p_tip") in tipos_p else 0
-            p_tipo = c2.selectbox("Tipo", tipos_p, index=idx_tp)
-            p_empresa = c3.text_input("Empresa", value=st.session_state.get("p_emp", ""))
-            c4, c5, c6, c7 = st.columns([2, 2, 2, 1])
-            p_area = c4.text_input("Área", value=st.session_state.get("p_are", ""))
-            p_motivo = c5.text_input("Motivo")
-            p_obs = c6.text_input("Observaciones / Equipos")
-            p_sctr = c7.checkbox("SCTR Vigente", value=True)
-            p_file = st.file_uploader("📎 Adjuntar SCTR / DNI / Documento (PDF, JPG, PNG)", type=["pdf", "png", "jpg", "jpeg"], key="file_p")
-            if st.form_submit_button("Registrar Ingreso"):
-                if dni_buscar.strip() and p_nombre.strip():
-                    ahora = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-                    nom_arch = guardar_adjunto(p_file, f"SCTR_{dni_buscar.strip()}")
-                    db_query("INSERT INTO personal (dni, nombre, tipo, empresa, area, motivo, sctr, archivo, obs, ingreso, salida, guardia, estado) VALUES (?,?,?,?,?,?,?,?,?,?,?,?, 'EN ALMACÉN')",
-                             (dni_buscar.strip(), p_nombre.strip(), p_tipo, p_empresa.strip(), p_area.strip(), p_motivo.strip(), "Sí" if p_sctr else "No", nom_arch, p_obs.strip(), ahora, "", guardia_actual))
-                    for k in ["p_nom", "p_tip", "p_emp", "p_are"]: st.session_state.pop(k, None)
-                    st.success(f"Ingreso registrado por {st.session_state['nombre_logueado']}")
-                    st.rerun()
-                else:
-                    st.warning("DNI y Nombre son obligatorios.")
-
-        en_almacen_p = db_query("SELECT id, dni, nombre, ingreso FROM personal WHERE estado='EN ALMACÉN' ORDER BY id DESC", fetch=True)
-        if en_almacen_p:
-            st.markdown("### ⏱ Registrar Salida Automática")
-            opciones_p = {f"ID {r[0]} | {r[1]} - {r[2]} (Ingresó: {r[3]})": r[0] for r in en_almacen_p}
-            cs1, cs2, cs3 = st.columns([3, 2, 1])
-            sel_p = cs1.selectbox("Persona en almacén:", list(opciones_p.keys()), key="sel_p")
-            obs_sal_p = cs2.text_input("Novedad de salida (opcional):", key="obs_sp")
-            if cs3.button("Marcar Salida", key="btn_sp"):
-                hora_sal = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-                nota_sal = f"[Sal por {st.session_state['usuario_logueado']}: {obs_sal_p}]" if obs_sal_p else f"[Sal por {st.session_state['usuario_logueado']}]"
-                db_query("UPDATE personal SET salida=?, estado='RETIRADO', obs=TRIM(obs || ' ' || ?) WHERE id=?", (hora_sal, nota_sal, opciones_p[sel_p]))
+    with st.form("form_personal", clear_on_submit=True):
+        c1, c2, c3 = st.columns(3)
+        p_nombre = c1.text_input("Nombre Completo *", value=st.session_state.get("p_nom", ""))
+        tipos_p = ["Empleado", "Contratista", "Visita", "Inspector/Aduanas"]
+        idx_tp = tipos_p.index(st.session_state["p_tip"]) if st.session_state.get("p_tip") in tipos_p else 0
+        p_tipo = c2.selectbox("Tipo", tipos_p, index=idx_tp)
+        p_empresa = c3.text_input("Empresa", value=st.session_state.get("p_emp", ""))
+        c4, c5, c6, c7 = st.columns([2, 2, 2, 1])
+        p_area = c4.text_input("Área", value=st.session_state.get("p_are", ""))
+        p_motivo = c5.text_input("Motivo")
+        p_obs = c6.text_input("Observaciones / Equipos")
+        p_sctr = c7.checkbox("SCTR Vigente", value=True)
+        p_file = st.file_uploader("📎 Adjuntar SCTR / DNI / Documento (PDF, JPG, PNG)", type=["pdf", "png", "jpg", "jpeg"], key="file_p")
+        if st.form_submit_button("Registrar Ingreso"):
+            if dni_buscar.strip() and p_nombre.strip():
+                ahora = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                nom_arch = guardar_adjunto(p_file, f"SCTR_{dni_buscar.strip()}")
+                db_query("INSERT INTO personal (dni, nombre, tipo, empresa, area, motivo, sctr, archivo, obs, ingreso, salida, guardia, estado) VALUES (?,?,?,?,?,?,?,?,?,?,?,?, 'EN ALMACÉN')",
+                         (dni_buscar.strip(), p_nombre.strip(), p_tipo, p_empresa.strip(), p_area.strip(), p_motivo.strip(), "Sí" if p_sctr else "No", nom_arch, p_obs.strip(), ahora, "", guardia_actual))
+                for k in ["p_nom", "p_tip", "p_emp", "p_are"]: st.session_state.pop(k, None)
+                st.success(f"Ingreso registrado por {st.session_state['nombre_logueado']}")
                 st.rerun()
+            else:
+                st.warning("DNI y Nombre son obligatorios.")
+
+    en_almacen_p = db_query("SELECT id, dni, nombre, ingreso FROM personal WHERE estado='EN ALMACÉN' ORDER BY id DESC", fetch=True)
+    if en_almacen_p:
+        st.markdown("### ⏱ Registrar Salida Automática")
+        opciones_p = {f"ID {r[0]} | {r[1]} - {r[2]} (Ingresó: {r[3]})": r[0] for r in en_almacen_p}
+        cs1, cs2, cs3 = st.columns([3, 2, 1])
+        sel_p = cs1.selectbox("Persona en almacén:", list(opciones_p.keys()), key="sel_p")
+        obs_sal_p = cs2.text_input("Novedad de salida (opcional):", key="obs_sp")
+        if cs3.button("Marcar Salida", key="btn_sp"):
+            hora_sal = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            nota_sal = f"[Sal por {st.session_state['usuario_logueado']}: {obs_sal_p}]" if obs_sal_p else f"[Sal por {st.session_state['usuario_logueado']}]"
+            db_query("UPDATE personal SET salida=?, estado='RETIRADO', obs=TRIM(obs || ' ' || ?) WHERE id=?", (hora_sal, nota_sal, opciones_p[sel_p]))
+            st.rerun()
 
     cf1, cf2 = st.columns([3, 1])
     filtro_p = cf1.text_input("🔎 Filtrar personal (por DNI, Nombre o Empresa):", key="fp")
@@ -312,7 +303,7 @@ with tab1:
         mostrar_tabla_html(cols_p, filas_p)
         cd1, cd2 = st.columns([2, 2])
         cd1.download_button("📥 Descargar Reporte Excel Oficial (.xlsx)", generar_excel_corporativo("Control Personal", cols_p, filas_p), f"Reporte_Personal_JT_{hoy}.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", key="dl_p")
-        if docs_p and not es_observador:
+        if docs_p:
             sel_doc_p = cd2.selectbox("📂 Ver / Descargar SCTR o Documento Adjunto:", list(docs_p.keys()), key="sdoc_p")
             ruta_dp = os.path.join(DOCS_DIR, docs_p[sel_doc_p])
             if os.path.exists(ruta_dp):
@@ -322,57 +313,56 @@ with tab1:
         st.info("No hay registros que coincidan con la búsqueda.")
 
 with tab2:
-    if not es_observador:
-        cv1, cv2 = st.columns([3, 1])
-        placa_buscar = cv1.text_input("Placa * (Escribe la placa y pulsa Buscar para autocompletar datos frecuentes)", key="v_placa_in")
-        if cv2.button("🔍 Autocompletar Placa", key="btn_auto_placa"):
-            prev_v = db_query("SELECT conductor, dni, licencia, empresa FROM vehiculos WHERE placa=? ORDER BY id DESC LIMIT 1", (placa_buscar.strip().upper(),), fetch=True)
-            if prev_v:
-                st.session_state["v_con"], st.session_state["v_dni"], st.session_state["v_lic"], st.session_state["v_emp"] = prev_v[0]
-                st.success("Datos previos de la unidad cargados.")
-            else:
-                st.info("Placa nueva, completa los datos abajo.")
+    cv1, cv2 = st.columns([3, 1])
+    placa_buscar = cv1.text_input("Placa * (Escribe la placa y pulsa Buscar para autocompletar datos frecuentes)", key="v_placa_in")
+    if cv2.button("🔍 Autocompletar Placa", key="btn_auto_placa"):
+        prev_v = db_query("SELECT conductor, dni, licencia, empresa FROM vehiculos WHERE placa=? ORDER BY id DESC LIMIT 1", (placa_buscar.strip().upper(),), fetch=True)
+        if prev_v:
+            st.session_state["v_con"], st.session_state["v_dni"], st.session_state["v_lic"], st.session_state["v_emp"] = prev_v[0]
+            st.success("Datos previos de la unidad cargados.")
+        else:
+            st.info("Placa nueva, completa los datos abajo.")
 
-        with st.form("form_vehiculos", clear_on_submit=True):
-            c1, c2, c3, c4 = st.columns(4)
-            v_conductor = c1.text_input("Conductor *", value=st.session_state.get("v_con", ""))
-            v_dni = c2.text_input("DNI Conductor", value=st.session_state.get("v_dni", ""))
-            v_licencia = c3.text_input("N° Licencia", value=st.session_state.get("v_lic", ""))
-            v_empresa = c4.text_input("Emp. Transporte", value=st.session_state.get("v_emp", ""))
-            c5, c6, c7, c8, c9 = st.columns([1.5, 1.5, 1.3, 1.5, 1.2])
-            v_guia = c5.text_input("N° Guía")
-            v_precinto = c6.text_input("N° Precinto Ingreso")
-            v_rampa = c7.selectbox("Rampa / Bahía", ["Patio", "Rampa 1", "Rampa 2", "Rampa 3", "Rampa 4", "Aduanas"])
-            v_motivo = c8.selectbox("Motivo", ["Carga", "Descarga", "Tránsito", "Particular"])
-            v_docs = c9.checkbox("SOAT / Rev. Téc. OK", value=True)
-            v_obs = st.text_input("Observaciones de Ingreso")
-            v_file = st.file_uploader("📎 Adjuntar SOAT / Rev. Técnica / Guía (PDF, JPG, PNG)", type=["pdf", "png", "jpg", "jpeg"], key="file_v")
-            if st.form_submit_button("Registrar Vehículo"):
-                if placa_buscar.strip() and v_conductor.strip():
-                    ahora = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-                    nom_arch_v = guardar_adjunto(v_file, f"SOAT_{placa_buscar.strip().upper()}")
-                    db_query("INSERT INTO vehiculos (placa, conductor, dni, licencia, empresa, guia, precinto_in, precinto_out, rampa, docs_ok, archivo, motivo, obs, ingreso, salida, guardia, estado) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'EN ALMACÉN')",
-                             (placa_buscar.strip().upper(), v_conductor.strip(), v_dni.strip(), v_licencia.strip().upper(), v_empresa.strip(), v_guia.strip(), v_precinto.strip(), "", v_rampa, "Sí" if v_docs else "No", nom_arch_v, v_motivo, v_obs.strip(), ahora, "", guardia_actual))
-                    for k in ["v_con", "v_dni", "v_lic", "v_emp"]: st.session_state.pop(k, None)
-                    st.success(f"Vehículo registrado por {st.session_state['nombre_logueado']}")
-                    st.rerun()
-                else:
-                    st.warning("Placa y Conductor son obligatorios.")
-
-        en_almacen_v = db_query("SELECT id, placa, conductor, ingreso FROM vehiculos WHERE estado='EN ALMACÉN' ORDER BY id DESC", fetch=True)
-        if en_almacen_v:
-            st.markdown("### ⏱ Registrar Salida Automática Vehicular")
-            opciones_v = {f"ID {r[0]} | {r[1]} - {r[2]} (Ingresó: {r[3]})": r[0] for r in en_almacen_v}
-            vs1, vs2, vs3, vs4 = st.columns([2.5, 1.5, 1.5, 1])
-            sel_v = vs1.selectbox("Vehículo en almacén:", list(opciones_v.keys()), key="sel_v")
-            prec_sal = vs2.text_input("N° Precinto Salida:", key="prec_sv")
-            obs_sal_v = vs3.text_input("Novedad salida:", key="obs_sv")
-            if vs4.button("Marcar Salida", key="btn_sv"):
-                hora_sal = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-                nota_salv = f"[Sal por {st.session_state['usuario_logueado']}: {obs_sal_v}]" if obs_sal_v else f"[Sal por {st.session_state['usuario_logueado']}]"
-                db_query("UPDATE vehiculos SET salida=?, precinto_out=?, estado='RETIRADO', obs=TRIM(obs || ' ' || ?) WHERE id=?",
-                         (hora_sal, prec_sal.strip(), nota_salv, opciones_v[sel_v]))
+    with st.form("form_vehiculos", clear_on_submit=True):
+        c1, c2, c3, c4 = st.columns(4)
+        v_conductor = c1.text_input("Conductor *", value=st.session_state.get("v_con", ""))
+        v_dni = c2.text_input("DNI Conductor", value=st.session_state.get("v_dni", ""))
+        v_licencia = c3.text_input("N° Licencia", value=st.session_state.get("v_lic", ""))
+        v_empresa = c4.text_input("Emp. Transporte", value=st.session_state.get("v_emp", ""))
+        c5, c6, c7, c8, c9 = st.columns([1.5, 1.5, 1.3, 1.5, 1.2])
+        v_guia = c5.text_input("N° Guía")
+        v_precinto = c6.text_input("N° Precinto Ingreso")
+        v_rampa = c7.selectbox("Rampa / Bahía", ["Patio", "Rampa 1", "Rampa 2", "Rampa 3", "Rampa 4", "Aduanas"])
+        v_motivo = c8.selectbox("Motivo", ["Carga", "Descarga", "Tránsito", "Particular"])
+        v_docs = c9.checkbox("SOAT / Rev. Téc. OK", value=True)
+        v_obs = st.text_input("Observaciones de Ingreso")
+        v_file = st.file_uploader("📎 Adjuntar SOAT / Rev. Técnica / Guía (PDF, JPG, PNG)", type=["pdf", "png", "jpg", "jpeg"], key="file_v")
+        if st.form_submit_button("Registrar Vehículo"):
+            if placa_buscar.strip() and v_conductor.strip():
+                ahora = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                nom_arch_v = guardar_adjunto(v_file, f"SOAT_{placa_buscar.strip().upper()}")
+                db_query("INSERT INTO vehiculos (placa, conductor, dni, licencia, empresa, guia, precinto_in, precinto_out, rampa, docs_ok, archivo, motivo, obs, ingreso, salida, guardia, estado) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'EN ALMACÉN')",
+                         (placa_buscar.strip().upper(), v_conductor.strip(), v_dni.strip(), v_licencia.strip().upper(), v_empresa.strip(), v_guia.strip(), v_precinto.strip(), "", v_rampa, "Sí" if v_docs else "No", nom_arch_v, v_motivo, v_obs.strip(), ahora, "", guardia_actual))
+                for k in ["v_con", "v_dni", "v_lic", "v_emp"]: st.session_state.pop(k, None)
+                st.success(f"Vehículo registrado por {st.session_state['nombre_logueado']}")
                 st.rerun()
+            else:
+                st.warning("Placa y Conductor son obligatorios.")
+
+    en_almacen_v = db_query("SELECT id, placa, conductor, ingreso FROM vehiculos WHERE estado='EN ALMACÉN' ORDER BY id DESC", fetch=True)
+    if en_almacen_v:
+        st.markdown("### ⏱ Registrar Salida Automática Vehicular")
+        opciones_v = {f"ID {r[0]} | {r[1]} - {r[2]} (Ingresó: {r[3]})": r[0] for r in en_almacen_v}
+        vs1, vs2, vs3, vs4 = st.columns([2.5, 1.5, 1.5, 1])
+        sel_v = vs1.selectbox("Vehículo en almacén:", list(opciones_v.keys()), key="sel_v")
+        prec_sal = vs2.text_input("N° Precinto Salida:", key="prec_sv")
+        obs_sal_v = vs3.text_input("Novedad salida:", key="obs_sv")
+        if vs4.button("Marcar Salida", key="btn_sv"):
+            hora_sal = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            nota_salv = f"[Sal por {st.session_state['usuario_logueado']}: {obs_sal_v}]" if obs_sal_v else f"[Sal por {st.session_state['usuario_logueado']}]"
+            db_query("UPDATE vehiculos SET salida=?, precinto_out=?, estado='RETIRADO', obs=TRIM(obs || ' ' || ?) WHERE id=?",
+                     (hora_sal, prec_sal.strip(), nota_salv, opciones_v[sel_v]))
+            st.rerun()
 
     vf1, vf2 = st.columns([3, 1])
     filtro_v = vf1.text_input("🔎 Filtrar vehículos (por Placa, Conductor, Guía o Empresa):", key="fv")
@@ -393,7 +383,7 @@ with tab2:
         mostrar_tabla_html(cols_v, filas_v)
         cvd1, cvd2 = st.columns([2, 2])
         cvd1.download_button("📥 Descargar Reporte Excel Oficial (.xlsx)", generar_excel_corporativo("Control Vehicular", cols_v, filas_v), f"Reporte_Vehiculos_JT_{hoy}.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", key="dl_v")
-        if docs_v and not es_observador:
+        if docs_v:
             sel_doc_v = cvd2.selectbox("📂 Ver / Descargar SOAT o Documento Adjunto:", list(docs_v.keys()), key="sdoc_v")
             ruta_dv = os.path.join(DOCS_DIR, docs_v[sel_doc_v])
             if os.path.exists(ruta_dv):
@@ -404,19 +394,19 @@ with tab2:
 
 if tab3 is not None:
     with tab3:
-        st.subheader("➕ Crear Nuevo Usuario (Autorizante, Observador o Administrador)")
+        st.subheader("➕ Crear Nueva Persona Autorizante o Administrador")
         with st.form("form_nuevo_usuario", clear_on_submit=True):
             cu1, cu2, cu3, cu4 = st.columns(4)
             nu_user = cu1.text_input("Usuario (ej. jperez) *")
             nu_nom = cu2.text_input("Nombre Completo *")
             nu_clave = cu3.text_input("Contraseña *", type="password")
-            nu_rol = cu4.selectbox("Rol", ["Persona Autorizante", "Observador", "Administrador"])
+            nu_rol = cu4.selectbox("Rol", ["Persona Autorizante", "Administrador"])
             if st.form_submit_button("Crear Usuario"):
                 if nu_user.strip() and nu_nom.strip() and nu_clave.strip():
                     try:
                         db_query("INSERT INTO usuarios (usuario, nombre, clave, rol, activo) VALUES (?,?,?,?, 'Sí')",
                                  (nu_user.strip().lower(), nu_nom.strip(), hash_clave(nu_clave.strip()), nu_rol))
-                        st.success(f"Usuario '{nu_user.strip().lower()}' creado como {nu_rol}.")
+                        st.success(f"Usuario '{nu_user.strip().lower()}' creado correctamente.")
                         st.rerun()
                     except Exception:
                         st.error("Ese nombre de usuario ya existe.")
@@ -428,7 +418,7 @@ if tab3 is not None:
         mostrar_tabla_html(["ID", "Usuario", "Nombre Completo", "Rol", "Activo"], lista_u)
 
         st.markdown("### ⚙️ Activar / Desactivar o Cambiar Contraseña")
-        opciones_u = {f"{u[1]} - {u[2]} [{u[3]}] (Activo: {u[4]})": u[1] for u in lista_u if u[1] != "admin"}
+        opciones_u = {f"{u[1]} - {u[2]} (Estado: {u[4]})": u[1] for u in lista_u if u[1] != "admin"}
         if opciones_u:
             au1, au2, au3, au4 = st.columns([2, 1.5, 1, 1])
             sel_u = au1.selectbox("Selecciona usuario:", list(opciones_u.keys()), key="sel_usr")
@@ -441,3 +431,4 @@ if tab3 is not None:
                 nuevo_est = "No" if est_act == "Sí" else "Sí"
                 db_query("UPDATE usuarios SET activo=? WHERE usuario=?", (nuevo_est, opciones_u[sel_u]))
                 st.rerun()
+
