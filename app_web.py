@@ -4,6 +4,9 @@ import hashlib
 import io
 import json
 import os
+from google.oauth2.service_account import Credentials
+from googleapiclient.discovery import build
+from googleapiclient.http import MediaIoBaseUpload
 import gspread
 import openpyxl
 from openpyxl.drawing.image import Image as XLImage
@@ -29,6 +32,7 @@ st.markdown(f"""
     table.tabla-jt {{ width: 100%; border-collapse: collapse; margin: 12px 0; font-size: 13px; background-color: #1E293B; color: #F8FAFC; border-radius: 8px; overflow: hidden; }}
     table.tabla-jt th {{ background-color: {COLOR_ROJO}; color: white; padding: 9px 6px; text-align: center; }}
     table.tabla-jt td {{ padding: 7px 6px; border-bottom: 1px solid #334155; text-align: center; }}
+    table.tabla-jt a {{ color: #60A5FA; font-weight: bold; text-decoration: none; }}
     </style>
 """, unsafe_allow_html=True)
 
@@ -38,19 +42,32 @@ def hash_clave(clave):
     return hashlib.sha256(clave.encode("utf-8")).hexdigest()
 
 @st.cache_resource
-def conectar_sheets():
+def conectar_google():
     json_str = base64.b64decode(st.secrets["JSON_BASE64"]).decode("utf-8")
     creds_dict = json.loads(json_str)
-    gc = gspread.service_account_from_dict(creds_dict)
-    return gc.open_by_key(st.secrets["SHEET_ID"])
+    scopes = ["https://googleapis.com", "https://googleapis.com"]
+    creds = Credentials.from_service_account_info(creds_dict, scopes=scopes)
+    gc = gspread.authorize(creds)
+    drive_srv = build("drive", "v3", credentials=creds)
+    return gc.open_by_key(st.secrets["SHEET_ID"]), drive_srv
 
-sh = conectar_sheets()
+sh, drive_service = conectar_google()
+
+def subir_a_drive(archivo_subido, prefijo):
+    if archivo_subido is None or "DRIVE_FOLDER_ID" not in st.secrets:
+        return ""
+    ext = os.path.splitext(archivo_subido.name)[1].lower()
+    nombre_archivo = f"{prefijo}_{datetime.now().strftime('%Y%m%d_%H%M%S')}{ext}"
+    metadata = {"name": nombre_archivo, "parents": [st.secrets["DRIVE_FOLDER_ID"]]}
+    media = MediaIoBaseUpload(io.BytesIO(archivo_subido.getvalue()), mimetype=archivo_subido.type or "application/octet-stream")
+    archivo_creado = drive_service.files().create(body=metadata, media_body=media, fields="webViewLink").execute()
+    return archivo_creado.get("webViewLink", "")
 
 def leer_hoja(nombre_hoja, columnas_defecto):
     ws = sh.worksheet(nombre_hoja)
     datos = ws.get_all_values()
     if not datos:
-        ws.append_row(columnas_defecto)
+        ws.append_row(columnas_defecto, table_range="A1")
         return []
     return datos[1:]
 
@@ -126,20 +143,31 @@ def generar_excel_corporativo(titulo_reporte, columnas, filas):
     for c_idx in range(1, len(columnas) + 1):
         col_letra = get_column_letter(c_idx)
         anchos = [len(str(ws.cell(row=r, column=c_idx).value or "")) for r in range(4, len(filas) + 5)]
-        ws.column_dimensions[col_letra].width = max(anchos) + 5
+        ws.column_dimensions[col_letra].width = min(max(anchos) + 5, 45)
 
     buf = io.BytesIO()
     wb.save(buf)
     return buf.getvalue()
 
-def mostrar_tabla_html(columnas, filas):
+def mostrar_tabla_html(columnas, filas, col_link_idx=None):
     encabezado = "".join([f"<th>{c}</th>" for c in columnas])
-    cuerpo = "".join([f"<tr>{''.join([f'<td>{v if v is not None else ''}</td>' for v in f])}</tr>" for f in filas])
+    cuerpo = ""
+    for f in filas:
+        celdas = []
+        for idx, v in enumerate(f):
+            txt = v if v is not None else ""
+            if col_link_idx is not None and idx == col_link_idx and str(txt).startswith("http"):
+                celdas.append(f"<td><a href='{txt}' target='_blank'>📎 Ver Doc</a></td>")
+            elif col_link_idx is not None and idx == col_link_idx:
+                celdas.append("<td>No</td>")
+            else:
+                celdas.append(f"<td>{txt}</td>")
+        cuerpo += f"<tr>{''.join(celdas)}</tr>"
     st.markdown(f"<table class='tabla-jt'><thead><tr>{encabezado}</tr></thead><tbody>{cuerpo}</tbody></table>", unsafe_allow_html=True)
 
 COLS_DB_U = ["ID", "Usuario", "Nombre", "Clave", "Rol", "Activo"]
-COLS_DB_P = ["ID", "DNI", "Nombre", "Tipo", "Empresa", "Área", "Motivo", "SCTR", "Obs", "Ingreso", "Salida", "Guardia", "Estado"]
-COLS_DB_V = ["ID", "Placa", "Conductor", "DNI", "Licencia", "Empresa", "Guía", "Prec_In", "Prec_Out", "Rampa", "Docs", "Motivo", "Obs", "Ingreso", "Salida", "Guardia", "Estado"]
+COLS_DB_P = ["ID", "DNI", "Nombre", "Tipo", "Empresa", "Área", "Motivo", "SCTR", "Adjunto", "Obs", "Ingreso", "Salida", "Guardia", "Estado"]
+COLS_DB_V = ["ID", "Placa", "Conductor", "DNI", "Licencia", "Empresa", "Guía", "Prec_In", "Prec_Out", "Rampa", "Docs", "Adjunto", "Motivo", "Obs", "Ingreso", "Salida", "Guardia", "Estado"]
 
 usuarios_raw = leer_hoja("usuarios", COLS_DB_U)
 if not any(u[1] == "admin" for u in usuarios_raw):
@@ -214,10 +242,10 @@ if cg_out.button("🚪 Salir", key="btn_logout"):
     st.rerun()
 
 hoy = datetime.now().strftime("%Y-%m-%d")
-aforo_p = sum(1 for r in personal_raw if r[12] == "EN ALMACÉN")
-aforo_v = sum(1 for r in vehiculos_raw if r[16] == "EN ALMACÉN")
-hoy_p = sum(1 for r in personal_raw if r[9].startswith(hoy))
-hoy_v = sum(1 for r in vehiculos_raw if r[13].startswith(hoy))
+aforo_p = sum(1 for r in personal_raw if len(r) > 13 and r[13] == "EN ALMACÉN")
+aforo_v = sum(1 for r in vehiculos_raw if len(r) > 17 and r[17] == "EN ALMACÉN")
+hoy_p = sum(1 for r in personal_raw if len(r) > 10 and r[10].startswith(hoy))
+hoy_v = sum(1 for r in vehiculos_raw if len(r) > 14 and r[14].startswith(hoy))
 
 ck1.markdown(f"<div class='kpi-card'><p class='kpi-num'>{aforo_p}</p><p class='kpi-lbl'>👤 Personas Adentro</p></div>", unsafe_allow_html=True)
 ck2.markdown(f"<div class='kpi-card'><p class='kpi-num'>{aforo_v}</p><p class='kpi-lbl'>🚛 Vehículos Adentro</p></div>", unsafe_allow_html=True)
@@ -236,7 +264,7 @@ with tab1:
         col_b1, col_b2 = st.columns([3, 1])
         dni_buscar = col_b1.text_input("DNI / CE * (Escribe el DNI y pulsa Buscar para autocompletar si ya vino antes)", key="p_dni_in")
         if col_b2.button("🔍 Autocompletar DNI", key="btn_auto_dni"):
-            prev = next((r for r in reversed(personal_raw) if r[1] == dni_buscar.strip()), None)
+            prev = next((r for r in reversed(personal_raw) if len(r) > 5 and r[1] == dni_buscar.strip()), None)
             if prev:
                 st.session_state["p_nom"], st.session_state["p_tip"], st.session_state["p_emp"], st.session_state["p_are"] = prev[2], prev[3], prev[4], prev[5]
                 st.success("Datos previos cargados.")
@@ -255,31 +283,33 @@ with tab1:
             p_motivo = c5.text_input("Motivo")
             p_obs = c6.text_input("Observaciones / Equipos")
             p_sctr = c7.checkbox("SCTR Vigente", value=True)
+            p_file = st.file_uploader("📎 Adjuntar SCTR / DNI / Documento (PDF, JPG, PNG)", type=["pdf", "png", "jpg", "jpeg"], key="file_p")
             if st.form_submit_button("Registrar Ingreso"):
                 if dni_buscar.strip() and p_nombre.strip():
                     ahora = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                    link_doc = subir_a_drive(p_file, f"SCTR_{dni_buscar.strip()}")
                     nuevo_id = len(personal_raw) + 1
-                    agregar_fila("personal", [nuevo_id, dni_buscar.strip(), p_nombre.strip(), p_tipo, p_empresa.strip(), p_area.strip(), p_motivo.strip(), "Sí" if p_sctr else "No", p_obs.strip(), ahora, "", guardia_actual, "EN ALMACÉN"])
+                    agregar_fila("personal", [nuevo_id, dni_buscar.strip(), p_nombre.strip(), p_tipo, p_empresa.strip(), p_area.strip(), p_motivo.strip(), "Sí" if p_sctr else "No", link_doc, p_obs.strip(), ahora, "", guardia_actual, "EN ALMACÉN"])
                     for k in ["p_nom", "p_tip", "p_emp", "p_are"]: st.session_state.pop(k, None)
                     st.success(f"Ingreso registrado por {st.session_state['nombre_logueado']}")
                     st.rerun()
                 else:
                     st.warning("DNI y Nombre son obligatorios.")
 
-        en_almacen_p = [(idx + 2, r) for idx, r in enumerate(personal_raw) if r[12] == "EN ALMACÉN"]
+        en_almacen_p = [(idx + 2, r) for idx, r in enumerate(personal_raw) if len(r) > 13 and r[13] == "EN ALMACÉN"]
         if en_almacen_p:
             st.markdown("### ⏱ Registrar Salida Automática")
-            opciones_p = {f"ID {r[0]} | {r[1]} - {r[2]} (Ingresó: {r[9]})": (fila_num, r) for fila_num, r in reversed(en_almacen_p)}
+            opciones_p = {f"ID {r[0]} | {r[1]} - {r[2]} (Ingresó: {r[10]})": (fila_num, r) for fila_num, r in reversed(en_almacen_p)}
             cs1, cs2, cs3 = st.columns([3, 2, 1])
             sel_p = cs1.selectbox("Persona en almacén:", list(opciones_p.keys()), key="sel_p")
             obs_sal_p = cs2.text_input("Novedad de salida (opcional):", key="obs_sp")
             if cs3.button("Marcar Salida", key="btn_sp"):
                 fila_num, reg = opciones_p[sel_p]
                 hora_sal = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-                nota = f"{reg[8]} [Sal por {st.session_state['usuario_logueado']}: {obs_sal_p}]".strip() if obs_sal_p else f"{reg[8]} [Sal por {st.session_state['usuario_logueado']}]".strip()
-                actualizar_celda("personal", fila_num, 9, nota)
-                actualizar_celda("personal", fila_num, 11, hora_sal)
-                actualizar_celda("personal", fila_num, 13, "RETIRADO")
+                nota = f"{reg[9]} [Sal por {st.session_state['usuario_logueado']}: {obs_sal_p}]".strip() if obs_sal_p else f"{reg[9]} [Sal por {st.session_state['usuario_logueado']}]".strip()
+                actualizar_celda("personal", fila_num, 10, nota)
+                actualizar_celda("personal", fila_num, 12, hora_sal)
+                actualizar_celda("personal", fila_num, 14, "RETIRADO")
                 st.rerun()
 
     cf1, cf2 = st.columns([3, 1])
@@ -288,14 +318,16 @@ with tab1:
 
     filas_p = []
     for r in reversed(personal_raw):
-        if solo_adentro_p and r[12] != "EN ALMACÉN": continue
+        if len(r) < 14: continue
+        if solo_adentro_p and r[13] != "EN ALMACÉN": continue
         if filtro_p and filtro_p.lower() not in f"{r[1]} {r[2]} {r[4]}".lower(): continue
-        perm = calcular_permanencia(r[9], r[10])
-        filas_p.append((r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[9], r[10], perm, r[8], r[11], r[12]))
+        perm = calcular_permanencia(r[10], r[11])
+        link_val = r[8] if not es_observador else ("Sí" if r[8] else "No")
+        filas_p.append((r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7], link_val, r[10], r[11], perm, r[9], r[12], r[13]))
 
-    cols_p = ["ID", "DNI", "Nombre", "Tipo", "Empresa", "Área", "Motivo", "SCTR", "Ingreso", "Salida", "Tiempo", "Obs.", "Autorizado por", "Estado"]
+    cols_p = ["ID", "DNI", "Nombre", "Tipo", "Empresa", "Área", "Motivo", "SCTR", "Adjunto", "Ingreso", "Salida", "Tiempo", "Obs.", "Autorizado por", "Estado"]
     if filas_p:
-        mostrar_tabla_html(cols_p, filas_p)
+        mostrar_tabla_html(cols_p, filas_p, col_link_idx=8)
         st.download_button("📥 Descargar Reporte Excel Oficial (.xlsx)", generar_excel_corporativo("Control Personal", cols_p, filas_p), f"Reporte_Personal_JT_{hoy}.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", key="dl_p")
     else:
         st.info("No hay registros que coincidan con la búsqueda.")
@@ -305,7 +337,7 @@ with tab2:
         cv1, cv2 = st.columns([3, 1])
         placa_buscar = cv1.text_input("Placa * (Escribe la placa y pulsa Buscar para autocompletar datos frecuentes)", key="v_placa_in")
         if cv2.button("🔍 Autocompletar Placa", key="btn_auto_placa"):
-            prev_v = next((r for r in reversed(vehiculos_raw) if r[1] == placa_buscar.strip().upper()), None)
+            prev_v = next((r for r in reversed(vehiculos_raw) if len(r) > 5 and r[1] == placa_buscar.strip().upper()), None)
             if prev_v:
                 st.session_state["v_con"], st.session_state["v_dni"], st.session_state["v_lic"], st.session_state["v_emp"] = prev_v[2], prev_v[3], prev_v[4], prev_v[5]
                 st.success("Datos previos de la unidad cargados.")
@@ -325,21 +357,23 @@ with tab2:
             v_motivo = c8.selectbox("Motivo", ["Carga", "Descarga", "Tránsito", "Particular"])
             v_docs = c9.checkbox("SOAT / Rev. Téc. OK", value=True)
             v_obs = st.text_input("Observaciones de Ingreso")
+            v_file = st.file_uploader("📎 Adjuntar SOAT / Rev. Técnica / Guía (PDF, JPG, PNG)", type=["pdf", "png", "jpg", "jpeg"], key="file_v")
             if st.form_submit_button("Registrar Vehículo"):
                 if placa_buscar.strip() and v_conductor.strip():
                     ahora = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                    link_doc_v = subir_a_drive(v_file, f"SOAT_{placa_buscar.strip().upper()}")
                     nuevo_id_v = len(vehiculos_raw) + 1
-                    agregar_fila("vehiculos", [nuevo_id_v, placa_buscar.strip().upper(), v_conductor.strip(), v_dni.strip(), v_licencia.strip().upper(), v_empresa.strip(), v_guia.strip(), v_precinto.strip(), "", v_rampa, "Sí" if v_docs else "No", v_motivo, v_obs.strip(), ahora, "", guardia_actual, "EN ALMACÉN"])
+                    agregar_fila("vehiculos", [nuevo_id_v, placa_buscar.strip().upper(), v_conductor.strip(), v_dni.strip(), v_licencia.strip().upper(), v_empresa.strip(), v_guia.strip(), v_precinto.strip(), "", v_rampa, "Sí" if v_docs else "No", link_doc_v, v_motivo, v_obs.strip(), ahora, "", guardia_actual, "EN ALMACÉN"])
                     for k in ["v_con", "v_dni", "v_lic", "v_emp"]: st.session_state.pop(k, None)
                     st.success(f"Vehículo registrado por {st.session_state['nombre_logueado']}")
                     st.rerun()
                 else:
                     st.warning("Placa y Conductor son obligatorios.")
 
-        en_almacen_v = [(idx + 2, r) for idx, r in enumerate(vehiculos_raw) if r[16] == "EN ALMACÉN"]
+        en_almacen_v = [(idx + 2, r) for idx, r in enumerate(vehiculos_raw) if len(r) > 17 and r[17] == "EN ALMACÉN"]
         if en_almacen_v:
             st.markdown("### ⏱ Registrar Salida Automática Vehicular")
-            opciones_v = {f"ID {r[0]} | {r[1]} - {r[2]} (Ingresó: {r[13]})": (fila_num, r) for fila_num, r in reversed(en_almacen_v)}
+            opciones_v = {f"ID {r[0]} | {r[1]} - {r[2]} (Ingresó: {r[14]})": (fila_num, r) for fila_num, r in reversed(en_almacen_v)}
             vs1, vs2, vs3, vs4 = st.columns([2.5, 1.5, 1.5, 1])
             sel_v = vs1.selectbox("Vehículo en almacén:", list(opciones_v.keys()), key="sel_v")
             prec_sal = vs2.text_input("N° Precinto Salida:", key="prec_sv")
@@ -347,11 +381,11 @@ with tab2:
             if vs4.button("Marcar Salida", key="btn_sv"):
                 fila_num, reg = opciones_v[sel_v]
                 hora_sal = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-                nota_v = f"{reg[12]} [Sal por {st.session_state['usuario_logueado']}: {obs_sal_v}]".strip() if obs_sal_v else f"{reg[12]} [Sal por {st.session_state['usuario_logueado']}]".strip()
+                nota_v = f"{reg[13]} [Sal por {st.session_state['usuario_logueado']}: {obs_sal_v}]".strip() if obs_sal_v else f"{reg[13]} [Sal por {st.session_state['usuario_logueado']}]".strip()
                 actualizar_celda("vehiculos", fila_num, 9, prec_sal.strip())
-                actualizar_celda("vehiculos", fila_num, 13, nota_v)
-                actualizar_celda("vehiculos", fila_num, 15, hora_sal)
-                actualizar_celda("vehiculos", fila_num, 17, "RETIRADO")
+                actualizar_celda("vehiculos", fila_num, 14, nota_v)
+                actualizar_celda("vehiculos", fila_num, 16, hora_sal)
+                actualizar_celda("vehiculos", fila_num, 18, "RETIRADO")
                 st.rerun()
 
     vf1, vf2 = st.columns([3, 1])
@@ -360,14 +394,16 @@ with tab2:
 
     filas_v = []
     for r in reversed(vehiculos_raw):
-        if solo_adentro_v and r[16] != "EN ALMACÉN": continue
+        if len(r) < 18: continue
+        if solo_adentro_v and r[17] != "EN ALMACÉN": continue
         if filtro_v and filtro_v.lower() not in f"{r[1]} {r[2]} {r[5]} {r[6]}".lower(): continue
-        perm = calcular_permanencia(r[13], r[14])
-        filas_v.append((r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8], r[9], r[10], r[11], r[13], r[14], perm, r[12], r[15], r[16]))
+        perm = calcular_permanencia(r[14], r[15])
+        link_val_v = r[11] if not es_observador else ("Sí" if r[11] else "No")
+        filas_v.append((r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8], r[9], r[10], link_val_v, r[12], r[14], r[15], perm, r[13], r[16], r[17]))
 
-    cols_v = ["ID", "Placa", "Conductor", "DNI", "Licencia", "Empresa", "Guía", "Prec. Ing.", "Prec. Sal.", "Rampa", "Docs", "Motivo", "Ingreso", "Salida", "Tiempo", "Obs.", "Autorizado por", "Estado"]
+    cols_v = ["ID", "Placa", "Conductor", "DNI", "Licencia", "Empresa", "Guía", "Prec. Ing.", "Prec. Sal.", "Rampa", "Docs", "Adjunto", "Motivo", "Ingreso", "Salida", "Tiempo", "Obs.", "Autorizado por", "Estado"]
     if filas_v:
-        mostrar_tabla_html(cols_v, filas_v)
+        mostrar_tabla_html(cols_v, filas_v, col_link_idx=11)
         st.download_button("📥 Descargar Reporte Excel Oficial (.xlsx)", generar_excel_corporativo("Control Vehicular", cols_v, filas_v), f"Reporte_Vehiculos_JT_{hoy}.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", key="dl_v")
     else:
         st.info("No hay vehículos que coincidan con la búsqueda.")
