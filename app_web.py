@@ -4,6 +4,7 @@ import hashlib
 import io
 import json
 import os
+from zoneinfo import ZoneInfo
 import gspread
 import openpyxl
 from openpyxl.drawing.image import Image as XLImage
@@ -19,6 +20,10 @@ NOMBRE_EMPRESA = "J&T EXPRESS PERÚ S.A.C."
 SUBTITULO = "SISTEMA DE CONTROL DE ACCESO"
 SEDE = "Almacén Central - Garita de Control"
 COLOR_ROJO = "#D32F2F"
+ZONA_PERU = ZoneInfo("America/Lima")
+
+def ahora_peru():
+    return datetime.now(ZONA_PERU)
 
 st.markdown(f"""
     <style>
@@ -52,7 +57,7 @@ def subir_a_drive(archivo_subido, prefijo):
     if archivo_subido is None or "SUPABASE_URL" not in st.secrets:
         return ""
     ext = os.path.splitext(archivo_subido.name)[1].lower()
-    nombre_archivo = f"{prefijo}_{datetime.now().strftime('%Y%m%d_%H%M%S')}{ext}"
+    nombre_archivo = f"{prefijo}_{ahora_peru().strftime('%Y%m%d_%H%M%S')}{ext}"
     base_url = st.secrets["SUPABASE_URL"].strip().rstrip("/")
     api_key = st.secrets["SUPABASE_KEY"].strip()
     url_subida = f"{base_url}/storage/v1/object/documentos/{nombre_archivo}"
@@ -94,8 +99,8 @@ def actualizar_celda(nombre_hoja, num_fila_excel, col_idx, valor):
 def calcular_permanencia(ingreso_str, salida_str):
     try:
         t_in = datetime.strptime(ingreso_str, "%Y-%m-%d %H:%M:%S")
-        t_out = datetime.strptime(salida_str, "%Y-%m-%d %H:%M:%S") if salida_str else datetime.now()
-        mins = int((t_out - t_in).total_seconds() // 60)
+        t_out = datetime.strptime(salida_str, "%Y-%m-%d %H:%M:%S") if salida_str else ahora_peru().replace(tzinfo=None)
+        mins = max(0, int((t_out - t_in).total_seconds() // 60))
         return f"{mins // 60}h {mins % 60}m"
     except Exception:
         return "-"
@@ -119,7 +124,7 @@ def generar_excel_corporativo(titulo_reporte, columnas, filas):
     ws.row_dimensions[1].height = 32
 
     ws.merge_cells(f"A2:{ultima_col}2")
-    ws["A2"] = f"{SUBTITULO}  |  {SEDE}  |  Emitido: {datetime.now().strftime('%d/%m/%Y %H:%M')}"
+    ws["A2"] = f"{SUBTITULO}  |  {SEDE}  |  Emitido: {ahora_peru().strftime('%d/%m/%Y %H:%M')}"
     ws["A2"].font = Font(name="Calibri", size=10, bold=True, color="FFCDD2")
     ws["A2"].fill = fill_sub
     ws["A2"].alignment = Alignment(horizontal="center", vertical="center")
@@ -238,8 +243,8 @@ components.html(f"""
     <script>
         function actualizarReloj() {{
             const ahora = new Date();
-            document.getElementById('reloj-hora').textContent = ahora.toLocaleTimeString('es-PE', {{hour12: false}});
-            document.getElementById('reloj-fecha').textContent = ahora.toLocaleDateString('es-PE', {{weekday:'long', year:'numeric', month:'2-digit', day:'2-digit'}}).toUpperCase();
+            document.getElementById('reloj-hora').textContent = ahora.toLocaleTimeString('es-PE', {{timeZone: 'America/Lima', hour12: false}});
+            document.getElementById('reloj-fecha').textContent = ahora.toLocaleDateString('es-PE', {{timeZone: 'America/Lima', weekday:'long', year:'numeric', month:'2-digit', day:'2-digit'}}).toUpperCase();
         }}
         setInterval(actualizarReloj, 1000);
         actualizarReloj();
@@ -262,7 +267,7 @@ if cg_out.button("🚪 Salir", key="btn_logout"):
     for k in ["usuario_logueado", "nombre_logueado", "rol_logueado"]: st.session_state.pop(k, None)
     st.rerun()
 
-hoy = datetime.now().strftime("%Y-%m-%d")
+hoy = ahora_peru().strftime("%Y-%m-%d")
 aforo_p = sum(1 for r in personal_raw if len(r) > 13 and r[13] == "EN ALMACÉN")
 aforo_v = sum(1 for r in vehiculos_raw if len(r) > 17 and r[17] == "EN ALMACÉN")
 hoy_p = sum(1 for r in personal_raw if len(r) > 10 and r[10].startswith(hoy))
@@ -308,7 +313,7 @@ with tab1:
             p_sctr = c7.checkbox("SCTR Vigente", value=True)
             if st.form_submit_button("Registrar Ingreso"):
                 if dni_buscar.strip() and p_nombre.strip():
-                    ahora = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                    ahora = ahora_peru().strftime("%Y-%m-%d %H:%M:%S")
                     link_doc = subir_a_drive(p_file, f"SCTR_{dni_buscar.strip()}")
                     nuevo_id = len(personal_raw) + 1
                     agregar_fila("personal", [nuevo_id, dni_buscar.strip(), p_nombre.strip(), p_tipo, p_empresa.strip(), p_area.strip(), p_motivo.strip(), "Sí" if p_sctr else "No", link_doc, p_obs.strip(), ahora, "", guardia_actual, "EN ALMACÉN"])
@@ -332,7 +337,7 @@ with tab1:
                     st.warning("⚠️ Primero debes seleccionar una persona de la lista para poder darle salida.")
                 else:
                     fila_num, reg = opciones_p[sel_p]
-                    hora_sal = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                    hora_sal = ahora_peru().strftime("%Y-%m-%d %H:%M:%S")
                     nota = f"{reg[9]} [Sal por {st.session_state['usuario_logueado']}: {obs_sal_p}]".strip() if obs_sal_p else f"{reg[9]} [Sal por {st.session_state['usuario_logueado']}]".strip()
                     actualizar_celda("personal", fila_num, 10, nota)
                     actualizar_celda("personal", fila_num, 12, hora_sal)
@@ -342,7 +347,7 @@ with tab1:
     cf1, cf2, cf3, cf4 = st.columns([2.2, 1.1, 1.2, 1.1])
     filtro_p = cf1.text_input("🔎 Filtrar personal (DNI, Nombre o Empresa):", key="fp")
     usar_fecha_p = cf2.checkbox("📅 Filtrar por fecha", key="ufp")
-    fecha_p = cf3.date_input("Fecha de ingreso:", value=datetime.now().date(), key="fec_p", disabled=not usar_fecha_p)
+    fecha_p = cf3.date_input("Fecha de ingreso:", value=ahora_peru().date(), key="fec_p", disabled=not usar_fecha_p)
     solo_adentro_p = cf4.checkbox("Ver solo EN ALMACÉN", key="sap")
 
     fecha_p_str = fecha_p.strftime("%Y-%m-%d")
@@ -393,7 +398,7 @@ with tab2:
             v_obs = st.text_input("Observaciones de Ingreso")
             if st.form_submit_button("Registrar Vehículo"):
                 if placa_buscar.strip() and v_conductor.strip():
-                    ahora = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                    ahora = ahora_peru().strftime("%Y-%m-%d %H:%M:%S")
                     link_doc_v = subir_a_drive(v_file, f"SOAT_{placa_buscar.strip().upper()}")
                     nuevo_id_v = len(vehiculos_raw) + 1
                     agregar_fila("vehiculos", [nuevo_id_v, placa_buscar.strip().upper(), v_conductor.strip(), v_dni.strip(), v_licencia.strip().upper(), v_empresa.strip(), v_guia.strip(), v_precinto.strip(), "", v_rampa, "Sí" if v_docs else "No", link_doc_v, v_motivo, v_obs.strip(), ahora, "", guardia_actual, "EN ALMACÉN"])
@@ -418,7 +423,7 @@ with tab2:
                     st.warning("⚠️ Primero debes seleccionar un vehículo de la lista para poder darle salida.")
                 else:
                     fila_num, reg = opciones_v[sel_v]
-                    hora_sal = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                    hora_sal = ahora_peru().strftime("%Y-%m-%d %H:%M:%S")
                     nota_v = f"{reg[13]} [Sal por {st.session_state['usuario_logueado']}: {obs_sal_v}]".strip() if obs_sal_v else f"{reg[13]} [Sal por {st.session_state['usuario_logueado']}]".strip()
                     actualizar_celda("vehiculos", fila_num, 9, prec_sal.strip())
                     actualizar_celda("vehiculos", fila_num, 14, nota_v)
@@ -429,7 +434,7 @@ with tab2:
     vf1, vf2, vf3, vf4 = st.columns([2.2, 1.1, 1.2, 1.1])
     filtro_v = vf1.text_input("🔎 Filtrar vehículos (Placa, Conductor, Guía o Empresa):", key="fv")
     usar_fecha_v = vf2.checkbox("📅 Filtrar por fecha", key="ufv")
-    fecha_v = vf3.date_input("Fecha de ingreso:", value=datetime.now().date(), key="fec_v", disabled=not usar_fecha_v)
+    fecha_v = vf3.date_input("Fecha de ingreso:", value=ahora_peru().date(), key="fec_v", disabled=not usar_fecha_v)
     solo_adentro_v = vf4.checkbox("Ver solo EN ALMACÉN", key="sav")
 
     fecha_v_str = fecha_v.strftime("%Y-%m-%d")
@@ -503,3 +508,4 @@ if tab3 is not None:
                     actualizar_celda("turnos", fila_t, 3, h_txt.strip())
                 st.success("Horarios de turno actualizados correctamente.")
                 st.rerun()
+
