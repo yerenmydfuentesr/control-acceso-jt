@@ -56,7 +56,7 @@ def leer_hoja(nombre_hoja, columnas_defecto):
 
 def agregar_fila(nombre_hoja, fila):
     ws = sh.worksheet(nombre_hoja)
-    ws.append_row([str(x) for x in fila])
+    ws.append_row([str(x) for x in fila]) table_range="A1")
 
 def actualizar_celda(nombre_hoja, num_fila_excel, col_idx, valor):
     ws = sh.worksheet(nombre_hoja)
