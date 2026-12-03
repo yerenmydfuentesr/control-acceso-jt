@@ -321,18 +321,23 @@ with tab1:
         en_almacen_p = [(idx + 2, r) for idx, r in enumerate(personal_raw) if len(r) > 13 and r[13] == "EN ALMACÉN"]
         if en_almacen_p:
             st.markdown("### ⏱ Registrar Salida Automática")
-            opciones_p = {f"ID {r[0]} | {r[1]} - {r[2]} (Ingresó: {r[10]})": (fila_num, r) for fila_num, r in reversed(en_almacen_p)}
+            opciones_p = {"-- Selecciona una persona para darle salida --": None}
+            for fila_num, r in reversed(en_almacen_p):
+                opciones_p[f"ID {r[0]} | {r[1]} - {r[2]} (Ingresó: {r[10]})"] = (fila_num, r)
             cs1, cs2, cs3 = st.columns([3, 2, 1])
             sel_p = cs1.selectbox("Persona en almacén:", list(opciones_p.keys()), key="sel_p")
             obs_sal_p = cs2.text_input("Novedad de salida (opcional):", key="obs_sp")
             if cs3.button("Marcar Salida", key="btn_sp"):
-                fila_num, reg = opciones_p[sel_p]
-                hora_sal = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-                nota = f"{reg[9]} [Sal por {st.session_state['usuario_logueado']}: {obs_sal_p}]".strip() if obs_sal_p else f"{reg[9]} [Sal por {st.session_state['usuario_logueado']}]".strip()
-                actualizar_celda("personal", fila_num, 10, nota)
-                actualizar_celda("personal", fila_num, 12, hora_sal)
-                actualizar_celda("personal", fila_num, 14, "RETIRADO")
-                st.rerun()
+                if opciones_p[sel_p] is None:
+                    st.warning("⚠️ Primero debes seleccionar una persona de la lista para poder darle salida.")
+                else:
+                    fila_num, reg = opciones_p[sel_p]
+                    hora_sal = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                    nota = f"{reg[9]} [Sal por {st.session_state['usuario_logueado']}: {obs_sal_p}]".strip() if obs_sal_p else f"{reg[9]} [Sal por {st.session_state['usuario_logueado']}]".strip()
+                    actualizar_celda("personal", fila_num, 10, nota)
+                    actualizar_celda("personal", fila_num, 12, hora_sal)
+                    actualizar_celda("personal", fila_num, 14, "RETIRADO")
+                    st.rerun()
 
     cf1, cf2 = st.columns([3, 1])
     filtro_p = cf1.text_input("🔎 Filtrar personal (por DNI, Nombre o Empresa):", key="fp")
@@ -396,20 +401,25 @@ with tab2:
         en_almacen_v = [(idx + 2, r) for idx, r in enumerate(vehiculos_raw) if len(r) > 17 and r[17] == "EN ALMACÉN"]
         if en_almacen_v:
             st.markdown("### ⏱ Registrar Salida Automática Vehicular")
-            opciones_v = {f"ID {r[0]} | {r[1]} - {r[2]} (Ingresó: {r[14]})": (fila_num, r) for fila_num, r in reversed(en_almacen_v)}
+            opciones_v = {"-- Selecciona un vehículo para darle salida --": None}
+            for fila_num, r in reversed(en_almacen_v):
+                opciones_v[f"ID {r[0]} | {r[1]} - {r[2]} (Ingresó: {r[14]})"] = (fila_num, r)
             vs1, vs2, vs3, vs4 = st.columns([2.5, 1.5, 1.5, 1])
             sel_v = vs1.selectbox("Vehículo en almacén:", list(opciones_v.keys()), key="sel_v")
             prec_sal = vs2.text_input("N° Precinto Salida:", key="prec_sv")
             obs_sal_v = vs3.text_input("Novedad salida:", key="obs_sv")
             if vs4.button("Marcar Salida", key="btn_sv"):
-                fila_num, reg = opciones_v[sel_v]
-                hora_sal = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-                nota_v = f"{reg[13]} [Sal por {st.session_state['usuario_logueado']}: {obs_sal_v}]".strip() if obs_sal_v else f"{reg[13]} [Sal por {st.session_state['usuario_logueado']}]".strip()
-                actualizar_celda("vehiculos", fila_num, 9, prec_sal.strip())
-                actualizar_celda("vehiculos", fila_num, 14, nota_v)
-                actualizar_celda("vehiculos", fila_num, 16, hora_sal)
-                actualizar_celda("vehiculos", fila_num, 18, "RETIRADO")
-                st.rerun()
+                if opciones_v[sel_v] is None:
+                    st.warning("⚠️ Primero debes seleccionar un vehículo de la lista para poder darle salida.")
+                else:
+                    fila_num, reg = opciones_v[sel_v]
+                    hora_sal = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                    nota_v = f"{reg[13]} [Sal por {st.session_state['usuario_logueado']}: {obs_sal_v}]".strip() if obs_sal_v else f"{reg[13]} [Sal por {st.session_state['usuario_logueado']}]".strip()
+                    actualizar_celda("vehiculos", fila_num, 9, prec_sal.strip())
+                    actualizar_celda("vehiculos", fila_num, 14, nota_v)
+                    actualizar_celda("vehiculos", fila_num, 16, hora_sal)
+                    actualizar_celda("vehiculos", fila_num, 18, "RETIRADO")
+                    st.rerun()
 
     vf1, vf2 = st.columns([3, 1])
     filtro_v = vf1.text_input("🔎 Filtrar vehículos (por Placa, Conductor, Guía o Empresa):", key="fv")
