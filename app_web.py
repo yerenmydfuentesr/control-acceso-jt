@@ -339,14 +339,18 @@ with tab1:
                     actualizar_celda("personal", fila_num, 14, "RETIRADO")
                     st.rerun()
 
-    cf1, cf2 = st.columns([3, 1])
-    filtro_p = cf1.text_input("🔎 Filtrar personal (por DNI, Nombre o Empresa):", key="fp")
-    solo_adentro_p = cf2.checkbox("Ver solo EN ALMACÉN", key="sap")
+    cf1, cf2, cf3, cf4 = st.columns([2.2, 1.1, 1.2, 1.1])
+    filtro_p = cf1.text_input("🔎 Filtrar personal (DNI, Nombre o Empresa):", key="fp")
+    usar_fecha_p = cf2.checkbox("📅 Filtrar por fecha", key="ufp")
+    fecha_p = cf3.date_input("Fecha de ingreso:", value=datetime.now().date(), key="fec_p", disabled=not usar_fecha_p)
+    solo_adentro_p = cf4.checkbox("Ver solo EN ALMACÉN", key="sap")
 
+    fecha_p_str = fecha_p.strftime("%Y-%m-%d")
     filas_p = []
     for r in reversed(personal_raw):
         if len(r) < 14: continue
         if solo_adentro_p and r[13] != "EN ALMACÉN": continue
+        if usar_fecha_p and not r[10].startswith(fecha_p_str): continue
         if filtro_p and filtro_p.lower() not in f"{r[1]} {r[2]} {r[4]}".lower(): continue
         perm = calcular_permanencia(r[10], r[11])
         link_val = r[8] if not es_observador else ("Sí" if r[8] else "No")
@@ -355,9 +359,10 @@ with tab1:
     cols_p = ["ID", "DNI", "Nombre", "Tipo", "Empresa", "Área", "Motivo", "SCTR", "Adjunto", "Ingreso", "Salida", "Tiempo", "Obs.", "Autorizado por", "Estado"]
     if filas_p:
         mostrar_tabla_html(cols_p, filas_p, col_link_idx=8)
-        st.download_button("📥 Descargar Reporte Excel Oficial (.xlsx)", generar_excel_corporativo("Control Personal", cols_p, filas_p), f"Reporte_Personal_JT_{hoy}.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", key="dl_p")
+        sufijo_p = fecha_p_str if usar_fecha_p else hoy
+        st.download_button("📥 Descargar Reporte Excel Oficial (.xlsx)", generar_excel_corporativo("Control Personal", cols_p, filas_p), f"Reporte_Personal_JT_{sufijo_p}.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", key="dl_p")
     else:
-        st.info("No hay registros que coincidan con la búsqueda.")
+        st.info("No hay registros que coincidan con los filtros seleccionados.")
 
 with tab2:
     if not es_observador:
@@ -421,14 +426,18 @@ with tab2:
                     actualizar_celda("vehiculos", fila_num, 18, "RETIRADO")
                     st.rerun()
 
-    vf1, vf2 = st.columns([3, 1])
-    filtro_v = vf1.text_input("🔎 Filtrar vehículos (por Placa, Conductor, Guía o Empresa):", key="fv")
-    solo_adentro_v = vf2.checkbox("Ver solo EN ALMACÉN", key="sav")
+    vf1, vf2, vf3, vf4 = st.columns([2.2, 1.1, 1.2, 1.1])
+    filtro_v = vf1.text_input("🔎 Filtrar vehículos (Placa, Conductor, Guía o Empresa):", key="fv")
+    usar_fecha_v = vf2.checkbox("📅 Filtrar por fecha", key="ufv")
+    fecha_v = vf3.date_input("Fecha de ingreso:", value=datetime.now().date(), key="fec_v", disabled=not usar_fecha_v)
+    solo_adentro_v = vf4.checkbox("Ver solo EN ALMACÉN", key="sav")
 
+    fecha_v_str = fecha_v.strftime("%Y-%m-%d")
     filas_v = []
     for r in reversed(vehiculos_raw):
         if len(r) < 18: continue
         if solo_adentro_v and r[17] != "EN ALMACÉN": continue
+        if usar_fecha_v and not r[14].startswith(fecha_v_str): continue
         if filtro_v and filtro_v.lower() not in f"{r[1]} {r[2]} {r[5]} {r[6]}".lower(): continue
         perm = calcular_permanencia(r[14], r[15])
         link_val_v = r[11] if not es_observador else ("Sí" if r[11] else "No")
@@ -437,9 +446,10 @@ with tab2:
     cols_v = ["ID", "Placa", "Conductor", "DNI", "Licencia", "Empresa", "Guía", "Prec. Ing.", "Prec. Sal.", "Rampa", "Docs", "Adjunto", "Motivo", "Ingreso", "Salida", "Tiempo", "Obs.", "Autorizado por", "Estado"]
     if filas_v:
         mostrar_tabla_html(cols_v, filas_v, col_link_idx=11)
-        st.download_button("📥 Descargar Reporte Excel Oficial (.xlsx)", generar_excel_corporativo("Control Vehicular", cols_v, filas_v), f"Reporte_Vehiculos_JT_{hoy}.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", key="dl_v")
+        sufijo_v = fecha_v_str if usar_fecha_v else hoy
+        st.download_button("📥 Descargar Reporte Excel Oficial (.xlsx)", generar_excel_corporativo("Control Vehicular", cols_v, filas_v), f"Reporte_Vehiculos_JT_{sufijo_v}.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", key="dl_v")
     else:
-        st.info("No hay vehículos que coincidan con la búsqueda.")
+        st.info("No hay vehículos que coincidan con los filtros seleccionados.")
 
 if tab3 is not None:
     with tab3:
