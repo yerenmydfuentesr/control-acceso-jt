@@ -69,8 +69,12 @@ def subir_a_drive(archivo_subido, prefijo):
         st.error(f"Error al subir archivo ({resp.status_code}): {resp.text}")
         return ""
 
+@st.cache_data(ttl=30)
 def leer_hoja(nombre_hoja, columnas_defecto):
-    ws = sh.worksheet(nombre_hoja)
+    try:
+        ws = sh.worksheet(nombre_hoja)
+    except gspread.exceptions.WorksheetNotFound:
+        ws = sh.add_worksheet(title=nombre_hoja, rows=1000, cols=len(columnas_defecto))
     datos = ws.get_all_values()
     if not datos:
         ws.append_row(columnas_defecto, table_range="A1")
@@ -80,10 +84,12 @@ def leer_hoja(nombre_hoja, columnas_defecto):
 def agregar_fila(nombre_hoja, fila):
     ws = sh.worksheet(nombre_hoja)
     ws.append_row([str(x) for x in fila], table_range="A1")
+    leer_hoja.clear()
 
 def actualizar_celda(nombre_hoja, num_fila_excel, col_idx, valor):
     ws = sh.worksheet(nombre_hoja)
     ws.update_cell(num_fila_excel, col_idx, str(valor))
+    leer_hoja.clear()
 
 def calcular_permanencia(ingreso_str, salida_str):
     try:
@@ -177,7 +183,7 @@ COLS_DB_P = ["ID", "DNI", "Nombre", "Tipo", "Empresa", "Área", "Motivo", "SCTR"
 COLS_DB_V = ["ID", "Placa", "Conductor", "DNI", "Licencia", "Empresa", "Guía", "Prec_In", "Prec_Out", "Rampa", "Docs", "Adjunto", "Motivo", "Obs", "Ingreso", "Salida", "Guardia", "Estado"]
 
 usuarios_raw = leer_hoja("usuarios", COLS_DB_U)
-if not any(u[1] == "admin" for u in usuarios_raw):
+if not any(len(u) > 1 and u[1] == "admin" for u in usuarios_raw):
     agregar_fila("usuarios", [1, "admin", "Administrador J&T", hash_clave("jt2026"), "Administrador", "Sí"])
     usuarios_raw = leer_hoja("usuarios", COLS_DB_U)
 
@@ -204,7 +210,7 @@ if "usuario_logueado" not in st.session_state:
         u_in = st.text_input("Usuario:")
         c_in = st.text_input("Contraseña:", type="password")
         if st.form_submit_button("Ingresar al Sistema"):
-            encontrado = next((u for u in usuarios_raw if u[1] == u_in.strip().lower() and u[3] == hash_clave(c_in.strip())), None)
+            encontrado = next((u for u in usuarios_raw if len(u) >= 6 and u[1] == u_in.strip().lower() and u[3] == hash_clave(c_in.strip())), None)
             if encontrado:
                 if encontrado[5] == "Sí":
                     st.session_state["usuario_logueado"] = encontrado[1]
@@ -436,7 +442,7 @@ if tab3 is not None:
             nu_rol = cu4.selectbox("Rol", ["Persona Autorizante", "Observador", "Administrador"])
             if st.form_submit_button("Crear Usuario"):
                 if nu_user.strip() and nu_nom.strip() and nu_clave.strip():
-                    if any(u[1] == nu_user.strip().lower() for u in usuarios_raw):
+                    if any(len(u) > 1 and u[1] == nu_user.strip().lower() for u in usuarios_raw):
                         st.error("Ese nombre de usuario ya existe.")
                     else:
                         agregar_fila("usuarios", [len(usuarios_raw) + 1, nu_user.strip().lower(), nu_nom.strip(), hash_clave(nu_clave.strip()), nu_rol, "Sí"])
@@ -446,10 +452,10 @@ if tab3 is not None:
                     st.warning("Completa todos los campos.")
 
         st.subheader("👥 Usuarios Registrados")
-        mostrar_tabla_html(["ID", "Usuario", "Nombre Completo", "Rol", "Activo"], [(u[0], u[1], u[2], u[4], u[5]) for u in usuarios_raw])
+        mostrar_tabla_html(["ID", "Usuario", "Nombre Completo", "Rol", "Activo"], [(u[0], u[1], u[2], u[4], u[5]) for u in usuarios_raw if len(u) >= 6])
 
         st.markdown("### ⚙️ Activar / Desactivar o Cambiar Contraseña")
-        opciones_u = {f"{u[1]} - {u[2]} [{u[4]}] (Activo: {u[5]})": (idx + 2, u) for idx, u in enumerate(usuarios_raw) if u[1] != "admin"}
+        opciones_u = {f"{u[1]} - {u[2]} [{u[4]}] (Activo: {u[5]})": (idx + 2, u) for idx, u in enumerate(usuarios_raw) if len(u) >= 6 and u[1] != "admin"}
         if opciones_u:
             au1, au2, au3, au4 = st.columns([2, 1.5, 1, 1])
             sel_u = au1.selectbox("Selecciona usuario:", list(opciones_u.keys()), key="sel_usr")
