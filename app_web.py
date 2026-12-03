@@ -66,7 +66,7 @@ def subir_a_drive(archivo_subido, prefijo):
     if resp.status_code in (200, 201):
         return f"{base_url}/storage/v1/object/public/documentos/{nombre_archivo}"
     else:
-        st.error(f"No se pudo subir el archivo (Error {resp.status_code}): {resp.text}")
+        st.error(f"Error al subir archivo ({resp.status_code}): {resp.text}")
         return ""
 
 def leer_hoja(nombre_hoja, columnas_defecto):
@@ -172,6 +172,7 @@ def mostrar_tabla_html(columnas, filas, col_link_idx=None):
     st.markdown(f"<table class='tabla-jt'><thead><tr>{encabezado}</tr></thead><tbody>{cuerpo}</tbody></table>", unsafe_allow_html=True)
 
 COLS_DB_U = ["ID", "Usuario", "Nombre", "Clave", "Rol", "Activo"]
+COLS_DB_T = ["ID", "Turno", "Horario"]
 COLS_DB_P = ["ID", "DNI", "Nombre", "Tipo", "Empresa", "Área", "Motivo", "SCTR", "Adjunto", "Obs", "Ingreso", "Salida", "Guardia", "Estado"]
 COLS_DB_V = ["ID", "Placa", "Conductor", "DNI", "Licencia", "Empresa", "Guía", "Prec_In", "Prec_Out", "Rampa", "Docs", "Adjunto", "Motivo", "Obs", "Ingreso", "Salida", "Guardia", "Estado"]
 
@@ -179,6 +180,13 @@ usuarios_raw = leer_hoja("usuarios", COLS_DB_U)
 if not any(u[1] == "admin" for u in usuarios_raw):
     agregar_fila("usuarios", [1, "admin", "Administrador J&T", hash_clave("jt2026"), "Administrador", "Sí"])
     usuarios_raw = leer_hoja("usuarios", COLS_DB_U)
+
+turnos_raw = leer_hoja("turnos", COLS_DB_T)
+if not turnos_raw:
+    agregar_fila("turnos", [1, "Turno Día", "09:00 - 18:00"])
+    agregar_fila("turnos", [2, "Turno Tarde", "14:00 - 22:00"])
+    agregar_fila("turnos", [3, "Turno Noche", "22:00 - 06:00"])
+    turnos_raw = leer_hoja("turnos", COLS_DB_T)
 
 personal_raw = leer_hoja("personal", COLS_DB_P)
 vehiculos_raw = leer_hoja("vehiculos", COLS_DB_V)
@@ -233,12 +241,13 @@ components.html(f"""
 """, height=118)
 
 es_observador = st.session_state["rol_logueado"] == "Observador"
+lista_turnos_opciones = [f"{t[1]} ({t[2]})" for t in turnos_raw if len(t) >= 3]
 
-cg1, cg2, ck1, ck2, ck3, ck4, cg_out = st.columns([1.4, 1.1, 1, 1, 1, 1, 0.9])
+cg1, cg2, ck1, ck2, ck3, ck4, cg_out = st.columns([1.3, 1.4, 0.95, 0.95, 0.95, 0.95, 0.8])
 cg1.info(f"👤 **{st.session_state['nombre_logueado']}**\n({st.session_state['rol_logueado']})")
 if not es_observador:
-    turno = cg2.selectbox("Turno:", ["Día", "Noche"], key="turno_guardia")
-    guardia_actual = f"{st.session_state['nombre_logueado']} ({turno})"
+    turno_sel = cg2.selectbox("Turno (8 horas):", lista_turnos_opciones, key="turno_guardia")
+    guardia_actual = f"{st.session_state['nombre_logueado']} - {turno_sel}"
 else:
     cg2.warning("👁️ Modo Consulta\n(Solo lectura y Excel)")
     guardia_actual = ""
@@ -260,7 +269,7 @@ ck4.markdown(f"<div class='kpi-card'><p class='kpi-num'>{hoy_v}</p><p class='kpi
 
 st.write("")
 if st.session_state["rol_logueado"] == "Administrador":
-    tab1, tab2, tab3 = st.tabs(["👤 Personal y Visitas", "🚛 Control Vehicular", "🔐 Gestión de Usuarios"])
+    tab1, tab2, tab3 = st.tabs(["👤 Personal y Visitas", "🚛 Control Vehicular", "🔐 Gestión de Usuarios y Turnos"])
 else:
     tab1, tab2 = st.tabs(["👤 Personal y Visitas", "🚛 Control Vehicular"])
     tab3 = None
@@ -277,6 +286,8 @@ with tab1:
             else:
                 st.info("DNI nuevo, completa los datos abajo.")
 
+        p_file = st.file_uploader("📎 Adjuntar SCTR / DNI / Documento (PDF, JPG, PNG)", type=["pdf", "png", "jpg", "jpeg"], key="file_p")
+
         with st.form("form_personal", clear_on_submit=True):
             c1, c2, c3 = st.columns(3)
             p_nombre = c1.text_input("Nombre Completo *", value=st.session_state.get("p_nom", ""))
@@ -289,7 +300,6 @@ with tab1:
             p_motivo = c5.text_input("Motivo")
             p_obs = c6.text_input("Observaciones / Equipos")
             p_sctr = c7.checkbox("SCTR Vigente", value=True)
-            p_file = st.file_uploader("📎 Adjuntar SCTR / DNI / Documento (PDF, JPG, PNG)", type=["pdf", "png", "jpg", "jpeg"], key="file_p")
             if st.form_submit_button("Registrar Ingreso"):
                 if dni_buscar.strip() and p_nombre.strip():
                     ahora = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -350,6 +360,8 @@ with tab2:
             else:
                 st.info("Placa nueva, completa los datos abajo.")
 
+        v_file = st.file_uploader("📎 Adjuntar SOAT / Rev. Técnica / Guía (PDF, JPG, PNG)", type=["pdf", "png", "jpg", "jpeg"], key="file_v")
+
         with st.form("form_vehiculos", clear_on_submit=True):
             c1, c2, c3, c4 = st.columns(4)
             v_conductor = c1.text_input("Conductor *", value=st.session_state.get("v_con", ""))
@@ -363,7 +375,6 @@ with tab2:
             v_motivo = c8.selectbox("Motivo", ["Carga", "Descarga", "Tránsito", "Particular"])
             v_docs = c9.checkbox("SOAT / Rev. Téc. OK", value=True)
             v_obs = st.text_input("Observaciones de Ingreso")
-            v_file = st.file_uploader("📎 Adjuntar SOAT / Rev. Técnica / Guía (PDF, JPG, PNG)", type=["pdf", "png", "jpg", "jpeg"], key="file_v")
             if st.form_submit_button("Registrar Vehículo"):
                 if placa_buscar.strip() and v_conductor.strip():
                     ahora = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -451,4 +462,18 @@ if tab3 is not None:
                 fila_u, reg_u = opciones_u[sel_u]
                 nuevo_est = "No" if reg_u[5] == "Sí" else "Sí"
                 actualizar_celda("usuarios", fila_u, 6, nuevo_est)
+                st.rerun()
+
+        st.markdown("---")
+        st.subheader("🕒 Configuración de Horarios de Turnos (Solo Administrador)")
+        with st.form("form_horarios_turnos"):
+            cols_t = st.columns(len(turnos_raw))
+            nuevos_horarios = []
+            for idx_t, t_row in enumerate(turnos_raw):
+                val_h = cols_t[idx_t].text_input(f"Horario para {t_row[1]}:", value=t_row[2], key=f"hor_t_{idx_t}")
+                nuevos_horarios.append((idx_t + 2, val_h))
+            if st.form_submit_button("Guardar Nuevos Horarios"):
+                for fila_t, h_txt in nuevos_horarios:
+                    actualizar_celda("turnos", fila_t, 3, h_txt.strip())
+                st.success("Horarios de turno actualizados correctamente.")
                 st.rerun()
