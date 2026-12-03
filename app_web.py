@@ -45,10 +45,9 @@ def hash_clave(clave):
 def conectar_google():
     json_str = base64.b64decode(st.secrets["JSON_BASE64"]).decode("utf-8")
     creds_dict = json.loads(json_str)
-    scopes = ["https://googleapis.com", "https://googleapis.com"]
-    creds = Credentials.from_service_account_info(creds_dict, scopes=scopes)
-    gc = gspread.authorize(creds)
-    drive_srv = build("drive", "v3", credentials=creds)
+    gc = gspread.service_account_from_dict(creds_dict)
+    creds_drive = Credentials.from_service_account_info(creds_dict, scopes=["https://googleapis.com"])
+    drive_srv = build("drive", "v3", credentials=creds_drive)
     return gc.open_by_key(st.secrets["SHEET_ID"]), drive_srv
 
 sh, drive_service = conectar_google()
