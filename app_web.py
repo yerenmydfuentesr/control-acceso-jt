@@ -3,6 +3,7 @@ from datetime import datetime
 import hashlib
 import io
 import json
+import math
 import os
 from zoneinfo import ZoneInfo
 import gspread
@@ -166,10 +167,23 @@ def generar_excel_corporativo(titulo_reporte, columnas, filas):
     wb.save(buf)
     return buf.getvalue()
 
-def mostrar_tabla_html(columnas, filas, col_link_idx=None):
+def mostrar_tabla_paginada(columnas, filas, key_pag, col_link_idx=None, por_hoja=30):
+    total_reg = len(filas)
+    total_hojas = max(1, math.ceil(total_reg / por_hoja))
+    cp1, cp2 = st.columns([3, 1.2])
+    cp1.caption(f"Mostrando registros ordenados del más reciente al más antiguo | Total: **{total_reg}** registros (**{total_hojas}** hoja(s) de {por_hoja})")
+    if total_hojas > 1:
+        hoja_actual = cp2.number_input(f"📄 Hoja (1 a {total_hojas}):", min_value=1, max_value=total_hojas, value=1, step=1, key=key_pag)
+    else:
+        hoja_actual = 1
+
+    inicio = (hoja_actual - 1) * por_hoja
+    fin = inicio + por_hoja
+    filas_pagina = filas[inicio:fin]
+
     encabezado = "".join([f"<th>{c}</th>" for c in columnas])
     cuerpo = ""
-    for f in filas:
+    for f in filas_pagina:
         celdas = []
         for idx, v in enumerate(f):
             txt = v if v is not None else ""
@@ -327,7 +341,7 @@ with tab1:
         if en_almacen_p:
             st.markdown("### ⏱ Registrar Salida Automática")
             opciones_p = {"-- Selecciona una persona para darle salida --": None}
-            for fila_num, r in reversed(en_almacen_p):
+            for fila_num, r in sorted(en_almacen_p, key=lambda x: x[1][10], reverse=True):
                 opciones_p[f"ID {r[0]} | {r[1]} - {r[2]} (Ingresó: {r[10]})"] = (fila_num, r)
             cs1, cs2, cs3 = st.columns([3, 2, 1])
             sel_p = cs1.selectbox("Persona en almacén:", list(opciones_p.keys()), key="sel_p")
@@ -352,8 +366,8 @@ with tab1:
 
     fecha_p_str = fecha_p.strftime("%Y-%m-%d")
     filas_p = []
-    for r in reversed(personal_raw):
-        if len(r) < 14: continue
+    personal_ordenado = sorted([r for r in personal_raw if len(r) >= 14], key=lambda x: x[10], reverse=True)
+    for r in personal_ordenado:
         if solo_adentro_p and r[13] != "EN ALMACÉN": continue
         if usar_fecha_p and not r[10].startswith(fecha_p_str): continue
         if filtro_p and filtro_p.lower() not in f"{r[1]} {r[2]} {r[4]}".lower(): continue
@@ -363,7 +377,7 @@ with tab1:
 
     cols_p = ["ID", "DNI", "Nombre", "Tipo", "Empresa", "Área", "Motivo", "SCTR", "Adjunto", "Ingreso", "Salida", "Tiempo", "Obs.", "Autorizado por", "Estado"]
     if filas_p:
-        mostrar_tabla_html(cols_p, filas_p, col_link_idx=8)
+        mostrar_tabla_paginada(cols_p, filas_p, key_pag="pag_p", col_link_idx=8, por_hoja=30)
         sufijo_p = fecha_p_str if usar_fecha_p else hoy
         st.download_button("📥 Descargar Reporte Excel Oficial (.xlsx)", generar_excel_corporativo("Control Personal", cols_p, filas_p), f"Reporte_Personal_JT_{sufijo_p}.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", key="dl_p")
     else:
@@ -412,7 +426,7 @@ with tab2:
         if en_almacen_v:
             st.markdown("### ⏱ Registrar Salida Automática Vehicular")
             opciones_v = {"-- Selecciona un vehículo para darle salida --": None}
-            for fila_num, r in reversed(en_almacen_v):
+            for fila_num, r in sorted(en_almacen_v, key=lambda x: x[1][14], reverse=True):
                 opciones_v[f"ID {r[0]} | {r[1]} - {r[2]} (Ingresó: {r[14]})"] = (fila_num, r)
             vs1, vs2, vs3, vs4 = st.columns([2.5, 1.5, 1.5, 1])
             sel_v = vs1.selectbox("Vehículo en almacén:", list(opciones_v.keys()), key="sel_v")
@@ -439,8 +453,8 @@ with tab2:
 
     fecha_v_str = fecha_v.strftime("%Y-%m-%d")
     filas_v = []
-    for r in reversed(vehiculos_raw):
-        if len(r) < 18: continue
+    vehiculos_ordenado = sorted([r for r in vehiculos_raw if len(r) >= 18], key=lambda x: x[14], reverse=True)
+    for r in vehiculos_ordenado:
         if solo_adentro_v and r[17] != "EN ALMACÉN": continue
         if usar_fecha_v and not r[14].startswith(fecha_v_str): continue
         if filtro_v and filtro_v.lower() not in f"{r[1]} {r[2]} {r[5]} {r[6]}".lower(): continue
@@ -450,7 +464,7 @@ with tab2:
 
     cols_v = ["ID", "Placa", "Conductor", "DNI", "Licencia", "Empresa", "Guía", "Prec. Ing.", "Prec. Sal.", "Rampa", "Docs", "Adjunto", "Motivo", "Ingreso", "Salida", "Tiempo", "Obs.", "Autorizado por", "Estado"]
     if filas_v:
-        mostrar_tabla_html(cols_v, filas_v, col_link_idx=11)
+        mostrar_tabla_paginada(cols_v, filas_v, key_pag="pag_v", col_link_idx=11, por_hoja=30)
         sufijo_v = fecha_v_str if usar_fecha_v else hoy
         st.download_button("📥 Descargar Reporte Excel Oficial (.xlsx)", generar_excel_corporativo("Control Vehicular", cols_v, filas_v), f"Reporte_Vehiculos_JT_{sufijo_v}.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", key="dl_v")
     else:
@@ -477,7 +491,7 @@ if tab3 is not None:
                     st.warning("Completa todos los campos.")
 
         st.subheader("👥 Usuarios Registrados")
-        mostrar_tabla_html(["ID", "Usuario", "Nombre Completo", "Rol", "Activo"], [(u[0], u[1], u[2], u[4], u[5]) for u in usuarios_raw if len(u) >= 6])
+        mostrar_tabla_paginada(["ID", "Usuario", "Nombre Completo", "Rol", "Activo"], [(u[0], u[1], u[2], u[4], u[5]) for u in usuarios_raw if len(u) >= 6], key_pag="pag_u", por_hoja=30)
 
         st.markdown("### ⚙️ Activar / Desactivar o Cambiar Contraseña")
         opciones_u = {f"{u[1]} - {u[2]} [{u[4]}] (Activo: {u[5]})": (idx + 2, u) for idx, u in enumerate(usuarios_raw) if len(u) >= 6 and u[1] != "admin"}
@@ -508,4 +522,5 @@ if tab3 is not None:
                     actualizar_celda("turnos", fila_t, 3, h_txt.strip())
                 st.success("Horarios de turno actualizados correctamente.")
                 st.rerun()
+
 
