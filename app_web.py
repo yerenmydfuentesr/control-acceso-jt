@@ -1,12 +1,9 @@
-import base64
+imimport base64
 from datetime import datetime
 import hashlib
 import io
 import json
 import os
-from google.oauth2.service_account import Credentials
-from googleapiclient.discovery import build
-from googleapiclient.http import MediaIoBaseUpload
 import gspread
 import openpyxl
 from openpyxl.drawing.image import Image as XLImage
@@ -14,6 +11,7 @@ from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 import streamlit as st
 import streamlit.components.v1 as components
+from supabase import create_client
 
 st.set_page_config(page_title="J&T Express Perú - Control de Acceso", page_icon="🚚", layout="wide")
 
@@ -46,21 +44,18 @@ def conectar_google():
     json_str = base64.b64decode(st.secrets["JSON_BASE64"]).decode("utf-8")
     creds_dict = json.loads(json_str)
     gc = gspread.service_account_from_dict(creds_dict)
-    creds_drive = Credentials.from_service_account_info(creds_dict, scopes=["https://googleapis.com"])
-    drive_srv = build("drive", "v3", credentials=creds_drive)
-    return gc.open_by_key(st.secrets["SHEET_ID"]), drive_srv
+    sb = create_client(st.secrets["SUPABASE_URL"], st.secrets["SUPABASE_KEY"]) if "SUPABASE_URL" in st.secrets else None
+    return gc.open_by_key(st.secrets["SHEET_ID"]), sb
 
-sh, drive_service = conectar_google()
+sh, sb_client = conectar_google()
 
 def subir_a_drive(archivo_subido, prefijo):
-    if archivo_subido is None or "DRIVE_FOLDER_ID" not in st.secrets:
+    if archivo_subido is None or sb_client is None:
         return ""
     ext = os.path.splitext(archivo_subido.name)[1].lower()
     nombre_archivo = f"{prefijo}_{datetime.now().strftime('%Y%m%d_%H%M%S')}{ext}"
-    metadata = {"name": nombre_archivo, "parents": [st.secrets["DRIVE_FOLDER_ID"]]}
-    media = MediaIoBaseUpload(io.BytesIO(archivo_subido.getvalue()), mimetype=archivo_subido.type or "application/octet-stream")
-    archivo_creado = drive_service.files().create(body=metadata, media_body=media, fields="webViewLink").execute()
-    return archivo_creado.get("webViewLink", "")
+    sb_client.storage.from_("documentos").upload(nombre_archivo, archivo_subido.getvalue(), {"content-type": archivo_subido.type or "application/octet-stream"})
+    return sb_client.storage.from_("documentos").get_public_url(nombre_archivo)
 
 def leer_hoja(nombre_hoja, columnas_defecto):
     ws = sh.worksheet(nombre_hoja)
