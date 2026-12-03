@@ -9,9 +9,9 @@ import openpyxl
 from openpyxl.drawing.image import Image as XLImage
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
+import requests
 import streamlit as st
 import streamlit.components.v1 as components
-from supabase import create_client
 
 st.set_page_config(page_title="J&T Express Perú - Control de Acceso", page_icon="🚚", layout="wide")
 
@@ -44,18 +44,30 @@ def conectar_google():
     json_str = base64.b64decode(st.secrets["JSON_BASE64"]).decode("utf-8")
     creds_dict = json.loads(json_str)
     gc = gspread.service_account_from_dict(creds_dict)
-    sb = create_client(st.secrets["SUPABASE_URL"], st.secrets["SUPABASE_KEY"]) if "SUPABASE_URL" in st.secrets else None
-    return gc.open_by_key(st.secrets["SHEET_ID"]), sb
+    return gc.open_by_key(st.secrets["SHEET_ID"])
 
-sh, sb_client = conectar_google()
+sh = conectar_google()
 
 def subir_a_drive(archivo_subido, prefijo):
-    if archivo_subido is None or sb_client is None:
+    if archivo_subido is None or "SUPABASE_URL" not in st.secrets:
         return ""
     ext = os.path.splitext(archivo_subido.name)[1].lower()
     nombre_archivo = f"{prefijo}_{datetime.now().strftime('%Y%m%d_%H%M%S')}{ext}"
-    sb_client.storage.from_("documentos").upload(nombre_archivo, archivo_subido.getvalue(), {"content-type": archivo_subido.type or "application/octet-stream"})
-    return sb_client.storage.from_("documentos").get_public_url(nombre_archivo)
+    base_url = st.secrets["SUPABASE_URL"].strip().rstrip("/")
+    api_key = st.secrets["SUPABASE_KEY"].strip()
+    url_subida = f"{base_url}/storage/v1/object/documentos/{nombre_archivo}"
+    headers = {
+        "Authorization": f"Bearer {api_key}",
+        "apikey": api_key,
+        "Content-Type": archivo_subido.type or "application/octet-stream",
+        "x-upsert": "true"
+    }
+    resp = requests.post(url_subida, headers=headers, data=archivo_subido.getvalue())
+    if resp.status_code in (200, 201):
+        return f"{base_url}/storage/v1/object/public/documentos/{nombre_archivo}"
+    else:
+        st.error(f"No se pudo subir el archivo (Error {resp.status_code}): {resp.text}")
+        return ""
 
 def leer_hoja(nombre_hoja, columnas_defecto):
     ws = sh.worksheet(nombre_hoja)
