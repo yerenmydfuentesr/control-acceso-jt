@@ -18,8 +18,8 @@ import streamlit.components.v1 as components
 st.set_page_config(page_title="J&T Express Perú - Control de Acceso", page_icon="🚚", layout="wide")
 
 NOMBRE_EMPRESA = "J&T EXPRESS PERÚ S.A.C."
-SUBTITULO = "SISTEMA DE CONTROL DE ACCESO - DTEER ADUANA"
-SEDE = "Almacén Central CALLAO"
+SUBTITULO = "SISTEMA DE CONTROL DE ACCESO"
+SEDE = "Almacén Central - Garita de Control"
 COLOR_ROJO = "#D32F2F"
 ZONA_PERU = ZoneInfo("America/Lima")
 
@@ -358,18 +358,31 @@ with tab1:
                     actualizar_celda("personal", fila_num, 14, "RETIRADO")
                     st.rerun()
 
-    cf1, cf2, cf3, cf4 = st.columns([2.2, 1.1, 1.2, 1.1])
-    filtro_p = cf1.text_input("🔎 Filtrar personal (DNI, Nombre o Empresa):", key="fp")
-    usar_fecha_p = cf2.checkbox("📅 Filtrar por fecha", key="ufp")
-    fecha_p = cf3.date_input("Fecha de ingreso:", value=ahora_peru().date(), key="fec_p", disabled=not usar_fecha_p)
-    solo_adentro_p = cf4.checkbox("Ver solo EN ALMACÉN", key="sap")
+    st.markdown("### 🔎 Búsqueda y Filtro por Rango de Fechas")
+    cf1, cf2, cf3, cf4, cf5, cf6 = st.columns([2, 1.1, 1.1, 0.8, 0.8, 1])
+    filtro_p = cf1.text_input("Buscar (DNI, Nombre o Empresa):", key="fp")
+    f_desde_p = cf2.date_input("📅 Desde:", value=ahora_peru().date(), key="fd_p")
+    f_hasta_p = cf3.date_input("📅 Hasta:", value=ahora_peru().date(), key="fh_p")
+    if cf4.button("✅ Aceptar", key="btn_fp_ok"):
+        if f_desde_p > f_hasta_p:
+            st.warning("La fecha 'Desde' no puede ser mayor que 'Hasta'.")
+        else:
+            st.session_state["rango_p_activo"] = (f_desde_p.strftime("%Y-%m-%d"), f_hasta_p.strftime("%Y-%m-%d"))
+    if cf5.button("🔄 Ver Todo", key="btn_fp_all"):
+        st.session_state.pop("rango_p_activo", None)
+    solo_adentro_p = cf6.checkbox("Solo EN ALMACÉN", key="sap")
 
-    fecha_p_str = fecha_p.strftime("%Y-%m-%d")
+    rango_p = st.session_state.get("rango_p_activo")
+    if rango_p:
+        st.info(f"📅 Mostrando ingresos desde **{rango_p[0]}** hasta **{rango_p[1]}** (Pulsa **Ver Todo** para quitar el filtro).")
+
     filas_p = []
     personal_ordenado = sorted([r for r in personal_raw if len(r) >= 14], key=lambda x: x[10], reverse=True)
     for r in personal_ordenado:
         if solo_adentro_p and r[13] != "EN ALMACÉN": continue
-        if usar_fecha_p and not r[10].startswith(fecha_p_str): continue
+        if rango_p:
+            fecha_reg_p = r[10][:10]
+            if not (rango_p[0] <= fecha_reg_p <= rango_p[1]): continue
         if filtro_p and filtro_p.lower() not in f"{r[1]} {r[2]} {r[4]}".lower(): continue
         perm = calcular_permanencia(r[10], r[11])
         link_val = r[8] if not es_observador else ("Sí" if r[8] else "No")
@@ -378,7 +391,7 @@ with tab1:
     cols_p = ["ID", "DNI", "Nombre", "Tipo", "Empresa", "Área", "Motivo", "SCTR", "Adjunto", "Ingreso", "Salida", "Tiempo", "Obs.", "Autorizado por", "Estado"]
     if filas_p:
         mostrar_tabla_paginada(cols_p, filas_p, key_pag="pag_p", col_link_idx=8, por_hoja=30)
-        sufijo_p = fecha_p_str if usar_fecha_p else hoy
+        sufijo_p = f"{rango_p[0]}_al_{rango_p[1]}" if rango_p else hoy
         st.download_button("📥 Descargar Reporte Excel Oficial (.xlsx)", generar_excel_corporativo("Control Personal", cols_p, filas_p), f"Reporte_Personal_JT_{sufijo_p}.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", key="dl_p")
     else:
         st.info("No hay registros que coincidan con los filtros seleccionados.")
@@ -445,18 +458,31 @@ with tab2:
                     actualizar_celda("vehiculos", fila_num, 18, "RETIRADO")
                     st.rerun()
 
-    vf1, vf2, vf3, vf4 = st.columns([2.2, 1.1, 1.2, 1.1])
-    filtro_v = vf1.text_input("🔎 Filtrar vehículos (Placa, Conductor, Guía o Empresa):", key="fv")
-    usar_fecha_v = vf2.checkbox("📅 Filtrar por fecha", key="ufv")
-    fecha_v = vf3.date_input("Fecha de ingreso:", value=ahora_peru().date(), key="fec_v", disabled=not usar_fecha_v)
-    solo_adentro_v = vf4.checkbox("Ver solo EN ALMACÉN", key="sav")
+    st.markdown("### 🔎 Búsqueda y Filtro por Rango de Fechas")
+    vf1, vf2, vf3, vf4, vf5, vf6 = st.columns([2, 1.1, 1.1, 0.8, 0.8, 1])
+    filtro_v = vf1.text_input("Buscar (Placa, Conductor, Guía o Empresa):", key="fv")
+    f_desde_v = vf2.date_input("📅 Desde:", value=ahora_peru().date(), key="fd_v")
+    f_hasta_v = vf3.date_input("📅 Hasta:", value=ahora_peru().date(), key="fh_v")
+    if vf4.button("✅ Aceptar", key="btn_fv_ok"):
+        if f_desde_v > f_hasta_v:
+            st.warning("La fecha 'Desde' no puede ser mayor que 'Hasta'.")
+        else:
+            st.session_state["rango_v_activo"] = (f_desde_v.strftime("%Y-%m-%d"), f_hasta_v.strftime("%Y-%m-%d"))
+    if vf5.button("🔄 Ver Todo", key="btn_fv_all"):
+        st.session_state.pop("rango_v_activo", None)
+    solo_adentro_v = vf6.checkbox("Solo EN ALMACÉN", key="sav")
 
-    fecha_v_str = fecha_v.strftime("%Y-%m-%d")
+    rango_v = st.session_state.get("rango_v_activo")
+    if rango_v:
+        st.info(f"📅 Mostrando ingresos desde **{rango_v[0]}** hasta **{rango_v[1]}** (Pulsa **Ver Todo** para quitar el filtro).")
+
     filas_v = []
     vehiculos_ordenado = sorted([r for r in vehiculos_raw if len(r) >= 18], key=lambda x: x[14], reverse=True)
     for r in vehiculos_ordenado:
         if solo_adentro_v and r[17] != "EN ALMACÉN": continue
-        if usar_fecha_v and not r[14].startswith(fecha_v_str): continue
+        if rango_v:
+            fecha_reg_v = r[14][:10]
+            if not (rango_v[0] <= fecha_reg_v <= rango_v[1]): continue
         if filtro_v and filtro_v.lower() not in f"{r[1]} {r[2]} {r[5]} {r[6]}".lower(): continue
         perm = calcular_permanencia(r[14], r[15])
         link_val_v = r[11] if not es_observador else ("Sí" if r[11] else "No")
@@ -465,7 +491,7 @@ with tab2:
     cols_v = ["ID", "Placa", "Conductor", "DNI", "Licencia", "Empresa", "Guía", "Prec. Ing.", "Prec. Sal.", "Rampa", "Docs", "Adjunto", "Motivo", "Ingreso", "Salida", "Tiempo", "Obs.", "Autorizado por", "Estado"]
     if filas_v:
         mostrar_tabla_paginada(cols_v, filas_v, key_pag="pag_v", col_link_idx=11, por_hoja=30)
-        sufijo_v = fecha_v_str if usar_fecha_v else hoy
+        sufijo_v = f"{rango_v[0]}_al_{rango_v[1]}" if rango_v else hoy
         st.download_button("📥 Descargar Reporte Excel Oficial (.xlsx)", generar_excel_corporativo("Control Vehicular", cols_v, filas_v), f"Reporte_Vehiculos_JT_{sufijo_v}.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", key="dl_v")
     else:
         st.info("No hay vehículos que coincidan con los filtros seleccionados.")
@@ -522,5 +548,3 @@ if tab3 is not None:
                     actualizar_celda("turnos", fila_t, 3, h_txt.strip())
                 st.success("Horarios de turno actualizados correctamente.")
                 st.rerun()
-
-
