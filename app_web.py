@@ -18,7 +18,7 @@ import streamlit.components.v1 as components
 st.set_page_config(page_title="Control de Acceso Aduana - DTEER", page_icon="logo.png", layout="wide")
 
 NOMBRE_EMPRESA = "J&T EXPRESS PERÚ S.A.C."
-SUBTITULO = "SISTEMA DE CONTROL DE ACCESO"
+SUBTITULO = "CONTROL DE ACCESO ADUANA - DTEER"
 SEDE = "Almacén Central - Garita de Control"
 COLOR_ROJO = "#D32F2F"
 ZONA_PERU = ZoneInfo("America/Lima")
@@ -217,18 +217,59 @@ personal_raw = leer_hoja("personal", COLS_DB_P)
 vehiculos_raw = leer_hoja("vehiculos", COLS_DB_V)
 
 if "usuario_logueado" not in st.session_state:
+    ruta_logo_login = os.path.join(BASE_DIR, "logo.png")
+    bg_logo_css = ""
+    if os.path.exists(ruta_logo_login):
+        with open(ruta_logo_login, "rb") as f_img:
+            logo_b64 = base64.b64encode(f_img.read()).decode()
+        bg_logo_css = f"""
+        .stApp::before {{
+            content: "";
+            position: fixed;
+            top: 0; left: 0; width: 100vw; height: 100vh;
+            background-image: url("data:image/png;base64,{logo_b64}");
+            background-repeat: no-repeat;
+            background-position: center center;
+            background-size: 48%;
+            opacity: 0.14;
+            pointer-events: none;
+            z-index: 0;
+        }}
+        """
+
     st.markdown(f"""
-        <div style="background-color:{COLOR_ROJO}; padding:22px; border-radius:10px; color:white; text-align:center; margin-bottom:25px;">
-            <h1 style="margin:0; color:white; font-size:32px; font-weight:900;">{NOMBRE_EMPRESA}</h1>
-            <p style="margin:5px 0 0 0; color:#FFCDD2; font-size:14px;">{SUBTITULO} | INICIO DE SESIÓN AUTORIZADO</p>
+        <style>
+        {bg_logo_css}
+        .block-container {{
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            min-height: 88vh;
+            position: relative;
+            z-index: 1;
+        }}
+        div[data-testid="stForm"] {{
+            background-color: rgba(15, 23, 42, 0.88);
+            border: 1px solid #334155;
+            border-top: 5px solid {COLOR_ROJO};
+            border-radius: 12px;
+            padding: 28px 32px;
+            box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65);
+            backdrop-filter: blur(6px);
+        }}
+        </style>
+        <div style="max-width: 460px; margin: 0 auto 14px auto; background-color:{COLOR_ROJO}; padding:18px 22px; border-radius:10px; color:white; text-align:center; box-shadow: 0 6px 18px rgba(0,0,0,0.4);">
+            <h1 style="margin:0; color:white; font-size:26px; font-weight:900; letter-spacing:0.5px;">{NOMBRE_EMPRESA}</h1>
+            <p style="margin:4px 0 0 0; color:#FFCDD2; font-size:12px; font-weight:600;">{SUBTITULO} | INICIO DE SESIÓN</p>
         </div>
     """, unsafe_allow_html=True)
-    _, col_login, _ = st.columns([1.2, 1.5, 1.2])
+
+    _, col_login, _ = st.columns([1.3, 1.4, 1.3])
     with col_login.form("form_login"):
         st.subheader("🔐 Acceso al Sistema")
         u_in = st.text_input("Usuario:")
         c_in = st.text_input("Contraseña:", type="password")
-        if st.form_submit_button("Ingresar al Sistema"):
+        if st.form_submit_button("Ingresar al Sistema", use_container_width=True):
             encontrado = next((u for u in usuarios_raw if len(u) >= 6 and u[1] == u_in.strip().lower() and u[3] == hash_clave(c_in.strip())), None)
             if encontrado:
                 if encontrado[5] == "Sí":
@@ -244,7 +285,7 @@ if "usuario_logueado" not in st.session_state:
 
 components.html(f"""
     <div style="background-color:{COLOR_ROJO}; padding:18px 30px; border-radius:10px; color:white; width:100%; display:flex; align-items:center; justify-content:space-between; box-sizing:border-box; font-family:'Segoe UI', sans-serif;">
-        <div style="flex:1; text-align:left; font-size:24px; font-weight:800; line-height:1.15;">{SUBTITULO}</div>
+        <div style="flex:1; text-align:left; font-size:22px; font-weight:800; line-height:1.15;">{SUBTITULO}</div>
         <div style="flex:2; text-align:center;">
             <h1 style="margin:0; color:white; font-size:36px; font-weight:900; letter-spacing:1px;">{NOMBRE_EMPRESA}</h1>
             <p style="margin:4px 0 0 0; color:#FFCDD2; font-size:14px;">{SEDE}</p>
