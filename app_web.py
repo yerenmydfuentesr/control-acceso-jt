@@ -55,24 +55,31 @@ def conectar_google():
 sh = conectar_google()
 
 def subir_a_drive(archivo_subido, prefijo):
-    if archivo_subido is None or "SUPABASE_URL" not in st.secrets:
+    if archivo_subido is None:
+        return ""
+    if "SUPABASE_URL" not in st.secrets or "SUPABASE_KEY" not in st.secrets:
+        st.error("⚠️ Faltan SUPABASE_URL o SUPABASE_KEY en los Secrets de Streamlit Cloud.")
         return ""
     ext = os.path.splitext(archivo_subido.name)[1].lower()
     nombre_archivo = f"{prefijo}_{ahora_peru().strftime('%Y%m%d_%H%M%S')}{ext}"
     base_url = st.secrets["SUPABASE_URL"].strip().rstrip("/")
     api_key = st.secrets["SUPABASE_KEY"].strip()
-    url_subida = f"{base_url}/storage/v1/object/documentos/{nombre_archivo}"
     headers = {
         "Authorization": f"Bearer {api_key}",
-        "apikey": api_key,
+        "apikey": api_key
+    }
+    requests.post(f"{base_url}/storage/v1/bucket", headers={**headers, "Content-Type": "application/json"}, json={"id": "documentos", "name": "documentos", "public": True})
+    url_subida = f"{base_url}/storage/v1/object/documentos/{nombre_archivo}"
+    headers_upload = {
+        **headers,
         "Content-Type": archivo_subido.type or "application/octet-stream",
         "x-upsert": "true"
     }
-    resp = requests.post(url_subida, headers=headers, data=archivo_subido.getvalue())
+    resp = requests.post(url_subida, headers=headers_upload, data=archivo_subido.getvalue())
     if resp.status_code in (200, 201):
         return f"{base_url}/storage/v1/object/public/documentos/{nombre_archivo}"
     else:
-        st.error(f"Error al subir archivo ({resp.status_code}): {resp.text}")
+        st.error(f"❌ Error Supabase ({resp.status_code}): {resp.text}")
         return ""
 
 @st.cache_data(ttl=30)
@@ -249,12 +256,12 @@ if "usuario_logueado" not in st.session_state:
             z-index: 1;
         }}
         div[data-testid="stForm"] {{
-            background-color: rgba(15, 23, 42, 0.88);
+            background-color: rgba(15, 23, 42, 0.90);
             border: 1px solid #334155;
             border-top: 5px solid {COLOR_ROJO};
             border-radius: 12px;
             padding: 28px 32px;
-            box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65);
+            box-shadow: 0 12px 32px rgba(0, 0, 0, 0.70);
             backdrop-filter: blur(6px);
         }}
         </style>
