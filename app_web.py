@@ -18,7 +18,7 @@ import streamlit.components.v1 as components
 st.set_page_config(page_title="J&T Express Perú - Control de Acceso", page_icon="🚚", layout="wide")
 
 NOMBRE_EMPRESA = "J&T EXPRESS PERÚ S.A.C."
-SUBTITULO = "SISTEMA DE CONTROL DE ACCESO"
+SUBTITULO = "SISTEMA DE CONTROL DE ACCESO - DTEER ADUANA"
 SEDE = "Almacén Central CALLAO"
 COLOR_ROJO = "#D32F2F"
 ZONA_PERU = ZoneInfo("America/Lima")
