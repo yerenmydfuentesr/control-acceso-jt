@@ -19,7 +19,7 @@ st.set_page_config(page_title="J&T Express Perú - Control de Acceso", page_icon
 
 NOMBRE_EMPRESA = "J&T EXPRESS PERÚ S.A.C."
 SUBTITULO = "SISTEMA DE CONTROL DE ACCESO"
-SEDE = "Almacén Central - Garita de Control"
+SEDE = "Almacén Central CALLAO"
 COLOR_ROJO = "#D32F2F"
 ZONA_PERU = ZoneInfo("America/Lima")
 
