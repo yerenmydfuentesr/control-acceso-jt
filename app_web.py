@@ -230,8 +230,8 @@ if "usuario_logueado" not in st.session_state:
             background-image: url("data:image/png;base64,{logo_b64}");
             background-repeat: no-repeat;
             background-position: center center;
-            background-size: 48%;
-            opacity: 0.14;
+            background-size: cover;
+            opacity: 0.45;
             pointer-events: none;
             z-index: 0;
         }}
