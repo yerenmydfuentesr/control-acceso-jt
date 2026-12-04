@@ -15,7 +15,7 @@ import requests
 import streamlit as st
 import streamlit.components.v1 as components
 
-st.set_page_config(page_title="J&T Express Perú - Control de Acceso", page_icon="🚚", layout="wide")
+st.set_page_config(page_title="Control de Acceso Aduana - DTEER", page_icon="logo.png", layout="wide")
 
 NOMBRE_EMPRESA = "J&T EXPRESS PERÚ S.A.C."
 SUBTITULO = "SISTEMA DE CONTROL DE ACCESO"
