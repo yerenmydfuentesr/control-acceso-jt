@@ -1,4 +1,6 @@
 streamlit
-openpyxl
 gspread
-requests
+pandas
+openpyxl
+pytesseract
+pillow
